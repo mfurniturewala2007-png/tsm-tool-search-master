@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { chunkPageText } from './_lib/chunker.js'
-import { embedTexts } from './_lib/embeddings.js'
+import { embedTextsOptional } from './_lib/embeddings.js'
 import { extractPartsFromText } from './_lib/partExtractor.js'
 import { getSupabaseAdmin, requireAdmin } from './_lib/supabaseAdmin.js'
 
@@ -204,14 +204,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     if (pendingChunks.length > 0) {
-      const embeddings = await embedTexts(pendingChunks.map((c) => c.content))
+      const embeddings = await embedTextsOptional(pendingChunks.map((c) => c.content))
       const chunkRows = pendingChunks.map((c, idx) => ({
         catalog_id: c.catalog_id,
         page: c.page,
         chunk_index: c.chunk_index,
         content: c.content,
         part_nos: c.part_nos,
-        embedding: JSON.stringify(embeddings[idx]),
+        embedding: embeddings[idx] ? JSON.stringify(embeddings[idx]) : null,
       }))
 
       const { data: upsertedChunks, error: upsertErr } = await supabase

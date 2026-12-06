@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { embedTexts } from './_lib/embeddings.js'
+import { embedTextsOptional } from './_lib/embeddings.js'
 import { normalizePartNo } from './_lib/partExtractor.js'
 import {
   detectBrandInQuery,
@@ -170,12 +170,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const synonyms = (synRows ?? []) as SynonymRecord[]
 
     const expanded = expandWithSynonyms(queryForSearch, synonyms, excludedTerms)
-    const [queryEmbedding] = await embedTexts([expanded.embeddingText || rawQuery])
+    const [queryEmbedding] = await embedTextsOptional([expanded.embeddingText || rawQuery])
 
     const { data: hits, error: searchErr } = await supabase.rpc('search_chunks_hybrid', {
       p_fts_query: expanded.ftsQuery,
       p_trgm_query: expanded.trgmQuery,
-      p_embedding: JSON.stringify(queryEmbedding),
+      p_embedding: queryEmbedding ? JSON.stringify(queryEmbedding) : null,
       p_spec_terms: specTerms,
       p_catalog_id: scopeCatalogId,
       p_brand_id: activeBrandId,
