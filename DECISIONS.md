@@ -11,3 +11,7 @@
 
 ## PDF.js Serverless Compatibility
 - Pinned `pdfjs-dist@4.10.38` (instead of v6.5.x which requires Node >=22.13) and set `globalThis.pdfjsWorker = { WorkerMessageHandler }` lazily inside `api/ingest-batch.ts` so Vercel Node serverless functions do not fail resolving `pdf.worker.mjs`.
+
+## Product Pictures Step 1: Geometry
+- Added `public.products` table (with `bbox_x0/y0/x1/y1`, `image_path`, `image_kind`) and private `product-images` storage bucket in `0005_products_pictures.sql` instead of altering `chunks`, so each cropped product image maps cleanly to a product row.
+- Browser-side `computePageProductCrops` groups `pdfjs-dist` text items into product blocks and pairs them with `getOperatorList()` image paint transforms (falling back to 25% upward/sideways vector extension or `page` thumbnail when `<48px`, `>60%` area, or scanned).
