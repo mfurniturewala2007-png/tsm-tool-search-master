@@ -1,13 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-// @ts-expect-error pdfjs-dist worker module has no bundled .d.ts
-import * as pdfjsWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs'
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { chunkPageText } from './_lib/chunker.js'
 import { embedTexts } from './_lib/embeddings.js'
 import { extractPartsFromText } from './_lib/partExtractor.js'
 import { getSupabaseAdmin, requireAdmin } from './_lib/supabaseAdmin.js'
-
-;(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker
 
 const PAGES_PER_BATCH = 15
 
@@ -116,7 +111,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const pdfBytes = new Uint8Array(await fileBlob.arrayBuffer())
 
-    // globalThis.pdfjsWorker is set at module top-level for Vercel serverless
+    // Load pdfjs-dist legacy build and inline worker handler for Vercel serverless
+    // @ts-expect-error pdfjs-dist worker module has no bundled .d.ts
+    const pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+    ;(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = {
+      WorkerMessageHandler: pdfjsWorker.WorkerMessageHandler,
+    }
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
     const loadingTask = pdfjs.getDocument({
       data: pdfBytes,
       useWorkerFetch: false,

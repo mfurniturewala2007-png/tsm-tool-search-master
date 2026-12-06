@@ -8,3 +8,6 @@
 
 ## Embedding Model Update
 - `models/text-embedding-004` returned 404 on Gemini `v1beta` (`ListModels` returned `models/gemini-embedding-001`). Updated `api/_lib/embeddings.ts` to `models/gemini-embedding-001` with `outputDimensionality: 768` to match `vector(768)` in `chunks`.
+
+## PDF.js Serverless Compatibility
+- Pinned `pdfjs-dist@4.10.38` (instead of v6.5.x which requires Node >=22.13) and set `globalThis.pdfjsWorker = { WorkerMessageHandler }` lazily inside `api/ingest-batch.ts` so Vercel Node serverless functions do not fail resolving `pdf.worker.mjs`.
