@@ -1,4 +1,4 @@
-const GEMINI_MODEL = 'models/text-embedding-004'
+const GEMINI_MODEL = 'models/gemini-embedding-001'
 
 export async function embedTexts(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return []
