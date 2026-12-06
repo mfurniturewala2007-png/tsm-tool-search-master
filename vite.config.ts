@@ -1,11 +1,14 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 function localApiPlugin(): Plugin {
   return {
     name: 'local-api-dev',
     configureServer(server) {
+      const env = loadEnv(server.config.mode, process.cwd(), '')
+      Object.assign(process.env, env)
+
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith('/api/')) {
           next()
