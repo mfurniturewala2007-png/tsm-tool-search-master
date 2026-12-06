@@ -113,9 +113,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     // Load pdfjs-dist legacy build and inline worker handler for Vercel serverless
     // @ts-expect-error pdfjs-dist worker module has no bundled .d.ts
-    const pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+    const pdfjsWorkerMod = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
+    const WorkerMessageHandler =
+      pdfjsWorkerMod.WorkerMessageHandler ?? pdfjsWorkerMod.default?.WorkerMessageHandler
+    if (!WorkerMessageHandler) {
+      throw new Error(
+        `pdfjsWorker missing WorkerMessageHandler (keys: ${Object.keys(pdfjsWorkerMod).join(',')})`,
+      )
+    }
     ;(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = {
-      WorkerMessageHandler: pdfjsWorker.WorkerMessageHandler,
+      WorkerMessageHandler,
     }
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
     const loadingTask = pdfjs.getDocument({
