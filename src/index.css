@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #F7F6F3;
+  --surface: #FFFFFF;
+  --ink: #1A1A18;
+  --ink-2: #55534E;
+  --line: #DEDBD4;
+  --accent: #C2410C;
+  --accent-text: #FFFFFF;
+  --accent-soft: #FBEDE4;
+  --ok: #2F6B3A;
+  --warn: #8A5A00;
+  --bad: #B3261E;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151513;
+    --surface: #1D1D1A;
+    --ink: #ECEAE4;
+    --ink-2: #A8A59C;
+    --line: #33322E;
+    --accent: #F28B54;
+    --accent-text: #151513;
+    --accent-soft: #3A2417;
+    --ok: #7BC48A;
+    --warn: #E0B15A;
+    --bad: #F2877F;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  transition: none !important;
+  animation: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.part-no {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

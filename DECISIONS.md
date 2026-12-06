@@ -1,0 +1,7 @@
+# Decisions Log
+
+## Step 1: Project Setup, Design Tokens, Schema & Login
+1. **Routing without extra libraries**: Section 11 forbids extra libraries beyond Section 2 (`React + TypeScript + Tailwind, Vite`). Instead of adding `react-router-dom`, we use a minimal History API router (`src/lib/router.ts`) supporting `/login`, `/`, `/admin`, `/admin/brands`, `/admin/synonyms`.
+2. **Tailwind v4 + CSS custom properties**: Using `@tailwindcss/vite` with `@theme` mapped to `:root` / `prefers-color-scheme: dark` CSS variables (`--bg`, `--surface`, `--ink`, `--ink-2`, `--line`, `--accent`, `--accent-text`, `--accent-soft`, `--ok`, `--warn`, `--bad`) so no hard-coded colors appear in components.
+3. **Catalog empty page tracking**: Added `empty_page_numbers int[]` and `error_message text` to `catalogs` alongside `empty_pages int` so Step 5 can display the exact scanned page numbers when clicking `N empty pages` and show failure reasons on `Retry`.
+4. **RLS admin enforcement**: `public.is_admin()` checks `auth.role() = 'authenticated'` and `lower(auth.jwt() ->> 'email') = lower(current_setting('app.admin_email', true))` (fail-closed if unset). Set `alter database postgres set app.admin_email = '<ADMIN_EMAIL>';` in Supabase SQL Editor.
