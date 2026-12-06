@@ -112,9 +112,12 @@ function groupNameHits(hits: NameHit[], query: string): GroupedResult[] {
     const variantsToAdd: VariantItem[] =
       hit.part_nos.length > 0
         ? hit.part_nos.map((p, idx) => {
-            const pLower = p.toLowerCase()
-            const sLower = (hit.size ?? '').toLowerCase()
-            const matched = queryTokens.some((t) => pLower.includes(t) || sLower.includes(t))
+            const pNorm = p.toLowerCase().replace(/[\s-]+/g, '')
+            const sNorm = (hit.size ?? '').toLowerCase().replace(/\s+/g, '')
+            const matched = queryTokens.some((t) => {
+              const tNorm = t.replace(/[\s-]+/g, '')
+              return pNorm.includes(tNorm) || sNorm.includes(tNorm)
+            })
             return {
               id: `${hit.chunk_id}-${idx}`,
               partNo: p,
