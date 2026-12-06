@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
+import { clearAdminSession } from '../lib/adminAuth'
 import { navigate, usePathname } from '../lib/router'
-import { supabase } from '../lib/supabase'
 
 interface LayoutProps {
   children: ReactNode
@@ -11,8 +11,8 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
   const pathname = usePathname()
   const isAdmin = pathname.startsWith('/admin')
 
-  async function handleLogout() {
-    await supabase.auth.signOut()
+  function handleLogout() {
+    clearAdminSession()
     navigate('/')
   }
 

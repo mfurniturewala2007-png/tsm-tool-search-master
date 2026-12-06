@@ -1,63 +1,33 @@
 import { useEffect, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import { Layout } from './components/Layout'
+import { getAdminSession, onAdminAuthChange, type AdminSession } from './lib/adminAuth'
 import { navigate, usePathname } from './lib/router'
-import { ALLOWED_ADMIN_EMAIL, supabase } from './lib/supabase'
 import { BrandsPage } from './pages/BrandsPage'
 import { CatalogsPage } from './pages/CatalogsPage'
 import { LoginPage } from './pages/LoginPage'
 import { SearchPage } from './pages/SearchPage'
 import { SynonymsPage } from './pages/SynonymsPage'
 
-function isAllowedSession(session: Session | null): boolean {
-  if (!session?.user) return false
-  if (!ALLOWED_ADMIN_EMAIL) return true
-  return (session.user.email ?? '').toLowerCase() === ALLOWED_ADMIN_EMAIL
-}
-
 export function App() {
   const pathname = usePathname()
-  const [session, setSession] = useState<Session | null>(null)
-  const [checking, setChecking] = useState(true)
+  const [session, setSession] = useState<AdminSession | null>(() => getAdminSession())
 
   useEffect(() => {
-    let active = true
-
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return
-      setSession(data.session)
-      setChecking(false)
+    return onAdminAuthChange(() => {
+      setSession(getAdminSession())
     })
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-    })
-
-    return () => {
-      active = false
-      listener.subscription.unsubscribe()
-    }
   }, [])
 
-  const authorized = isAllowedSession(session)
+  const authorized = Boolean(session)
   const isAdminRoute = pathname.startsWith('/admin')
 
   useEffect(() => {
-    if (checking) return
     if (!authorized && isAdminRoute) {
       navigate('/login')
     } else if (authorized && pathname === '/login') {
       navigate('/admin')
     }
-  }, [checking, authorized, isAdminRoute, pathname])
-
-  if (checking && isAdminRoute) {
-    return (
-      <div className="min-h-screen bg-bg text-ink px-4 sm:px-6 py-8">
-        <p className="text-[15px] text-ink-2">Loading...</p>
-      </div>
-    )
-  }
+  }, [authorized, isAdminRoute, pathname])
 
   if (pathname === '/login' || (isAdminRoute && !authorized)) {
     return <LoginPage />

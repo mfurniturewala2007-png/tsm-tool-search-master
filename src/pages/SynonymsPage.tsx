@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { supabase } from '../lib/supabase'
+import { adminFetch } from '../lib/adminAuth'
 import type { SynonymRow } from '../types/db'
 
 function parseAliases(raw: string): string[] {
@@ -30,17 +30,14 @@ export function SynonymsPage() {
   async function loadSynonyms() {
     setLoading(true)
     setError(null)
-    const { data, error: fetchErr } = await supabase
-      .from('synonyms')
-      .select('id, canonical, aliases')
-      .order('canonical', { ascending: true })
-
-    setLoading(false)
-    if (fetchErr) {
-      setError(fetchErr.message)
-      return
+    try {
+      const res = await adminFetch<{ synonyms: SynonymRow[] }>('list_synonyms')
+      setRows(res.synonyms ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load synonyms.')
+    } finally {
+      setLoading(false)
     }
-    setRows(data ?? [])
   }
 
   useEffect(() => {
@@ -59,19 +56,16 @@ export function SynonymsPage() {
     }
 
     setAdding(true)
-    const { error: insertErr } = await supabase
-      .from('synonyms')
-      .insert({ canonical, aliases })
-    setAdding(false)
-
-    if (insertErr) {
-      setError(insertErr.message)
-      return
+    try {
+      await adminFetch('add_synonym', { canonical, aliases })
+      setNewCanonical('')
+      setNewAliases('')
+      await loadSynonyms()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add synonym.')
+    } finally {
+      setAdding(false)
     }
-
-    setNewCanonical('')
-    setNewAliases('')
-    await loadSynonyms()
   }
 
   function startEdit(row: SynonymRow) {
@@ -90,28 +84,24 @@ export function SynonymsPage() {
       return
     }
 
-    const { error: updErr } = await supabase
-      .from('synonyms')
-      .update({ canonical, aliases })
-      .eq('id', id)
-
-    if (updErr) {
-      setError(updErr.message)
-      return
+    try {
+      await adminFetch('update_synonym', { id, canonical, aliases })
+      setEditingId(null)
+      await loadSynonyms()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update synonym.')
     }
-    setEditingId(null)
-    await loadSynonyms()
   }
 
   async function handleDelete(id: string) {
     setError(null)
-    const { error: delErr } = await supabase.from('synonyms').delete().eq('id', id)
-    if (delErr) {
-      setError(delErr.message)
-      return
+    try {
+      await adminFetch('delete_synonym', { id })
+      setConfirmDeleteId(null)
+      await loadSynonyms()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete synonym.')
     }
-    setConfirmDeleteId(null)
-    await loadSynonyms()
   }
 
   return (

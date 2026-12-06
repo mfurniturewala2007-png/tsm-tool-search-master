@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { supabase } from '../lib/supabase'
+import { adminFetch } from '../lib/adminAuth'
 import type { Brand } from '../types/db'
 
 const MAX_FILE_BYTES = 100 * 1024 * 1024 // 100 MB
@@ -117,44 +117,29 @@ export function AddCatalogForm({
         if (!bName) {
           throw new Error('Enter a name for the new brand.')
         }
-        const { data: createdBrand, error: brandErr } = await supabase
-          .from('brands')
-          .insert({ name: bName })
-          .select('id')
-          .single()
-
-        if (brandErr || !createdBrand) {
-          throw new Error(brandErr?.message ?? 'Failed to create brand.')
-        }
-        targetBrandId = createdBrand.id
+        const brandRes = await adminFetch<{ brand: { id: string } }>('add_brand', {
+          name: bName,
+        })
+        targetBrandId = brandRes.brand.id
       }
 
       const catalogId = crypto.randomUUID()
       const filePath = `${catalogId}.pdf`
 
-      const { data: signedData, error: signedErr } = await supabase.storage
-        .from('catalogs')
-        .createSignedUploadUrl(filePath)
-
-      if (signedErr || !signedData?.signedUrl) {
-        throw new Error(signedErr?.message ?? 'Failed to prepare upload URL.')
-      }
+      const { signedUrl } = await adminFetch<{ signedUrl: string }>('create_upload_url', {
+        file_path: filePath,
+      })
 
       setUploadPct(0)
-      await uploadWithProgress(signedData.signedUrl, file, setUploadPct)
+      await uploadWithProgress(signedUrl, file, setUploadPct)
 
-      const { error: insertErr } = await supabase.from('catalogs').insert({
+      await adminFetch('create_catalog', {
         id: catalogId,
         brand_id: targetBrandId,
         name: trimmedName,
         year: parsedYear,
         file_path: filePath,
-        status: 'queued',
       })
-
-      if (insertErr) {
-        throw new Error(insertErr.message)
-      }
 
       await onCatalogUpdated()
       onClose()

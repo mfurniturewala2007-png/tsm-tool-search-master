@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddCatalogForm } from '../components/AddCatalogForm'
-import { supabase } from '../lib/supabase'
+import { adminFetch, getAdminSession } from '../lib/adminAuth'
 import type { Brand, Catalog } from '../types/db'
 
 type SortField = 'brand' | 'name' | 'date'
@@ -28,47 +28,40 @@ export function CatalogsPage() {
 
   const loadData = useCallback(async () => {
     setError(null)
-    const [catRes, brandRes] = await Promise.all([
-      supabase
-        .from('catalogs')
-        .select('*, brands(name)')
-        .order('created_at', { ascending: false }),
-      supabase.from('brands').select('id, name, part_regex, created_at').order('name'),
-    ])
+    try {
+      const res = await adminFetch<{
+        catalogs: Array<Catalog & { brands?: { name: string } | Array<{ name: string }> | null }>
+        brands: Brand[]
+      }>('list_catalogs')
 
-    setLoading(false)
-    if (catRes.error) {
-      setError(catRes.error.message)
-      return
+      const mapped: Catalog[] = (res.catalogs ?? []).map((row) => {
+        const bRel = row.brands ?? null
+        const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
+        return {
+          id: row.id,
+          brand_id: row.brand_id,
+          name: row.name,
+          year: row.year,
+          file_path: row.file_path,
+          page_count: row.page_count,
+          pages_done: row.pages_done,
+          empty_pages: row.empty_pages,
+          empty_page_numbers: row.empty_page_numbers ?? [],
+          status: row.status,
+          error_message: row.error_message,
+          is_active: row.is_active,
+          created_at: row.created_at,
+          brand_name: brandName ?? 'Unknown',
+        }
+      })
+
+      setCatalogs(mapped)
+      setBrands(res.brands ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load catalogs.')
+    } finally {
+      setLoading(false)
     }
-    if (brandRes.error) {
-      setError(brandRes.error.message)
-      return
-    }
-
-    const mapped: Catalog[] = (catRes.data ?? []).map((row) => {
-      const bRel = row.brands as unknown as { name: string } | Array<{ name: string }> | null
-      const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
-      return {
-        id: row.id,
-        brand_id: row.brand_id,
-        name: row.name,
-        year: row.year,
-        file_path: row.file_path,
-        page_count: row.page_count,
-        pages_done: row.pages_done,
-        empty_pages: row.empty_pages,
-        empty_page_numbers: row.empty_page_numbers ?? [],
-        status: row.status,
-        error_message: row.error_message,
-        is_active: row.is_active,
-        created_at: row.created_at,
-        brand_name: brandName ?? 'Unknown',
-      }
-    })
-
-    setCatalogs(mapped)
-    setBrands(brandRes.data ?? [])
   }, [])
 
   useEffect(() => {
@@ -82,10 +75,9 @@ export function CatalogsPage() {
       setError(null)
 
       try {
-        const { data: sessionData } = await supabase.auth.getSession()
-        const token = sessionData.session?.access_token
-        if (!token) {
-          throw new Error('Session expired. Sign in again.')
+        const session = getAdminSession()
+        if (!session?.token) {
+          throw new Error('Admin session expired. Sign in again.')
         }
 
         let done = false
@@ -94,7 +86,7 @@ export function CatalogsPage() {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
+              Authorization: `Bearer ${session.token}`,
             },
             body: JSON.stringify({ catalog_id: catalogId }),
           })
@@ -152,37 +144,23 @@ export function CatalogsPage() {
     setCatalogs((prev) =>
       prev.map((row) => (row.id === c.id ? { ...row, is_active: nextVal } : row)),
     )
-    const { error: updErr } = await supabase
-      .from('catalogs')
-      .update({ is_active: nextVal })
-      .eq('id', c.id)
-
-    if (updErr) {
-      setError(updErr.message)
+    try {
+      await adminFetch('toggle_catalog_active', { id: c.id, is_active: nextVal })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update catalog.')
       await loadData()
     }
   }
 
   async function handleReindex(c: Catalog) {
     setError(null)
-    await supabase.from('chunks').delete().eq('catalog_id', c.id)
-    const { error: updErr } = await supabase
-      .from('catalogs')
-      .update({
-        pages_done: 0,
-        empty_pages: 0,
-        empty_page_numbers: [],
-        status: 'queued',
-        error_message: null,
-      })
-      .eq('id', c.id)
-
-    if (updErr) {
-      setError(updErr.message)
-      return
+    try {
+      await adminFetch('reset_catalog_reindex', { id: c.id })
+      await loadData()
+      void runBatchLoop(c.id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start re-index.')
     }
-    await loadData()
-    void runBatchLoop(c.id)
   }
 
   function triggerReplaceFile(c: Catalog) {
@@ -207,16 +185,23 @@ export function CatalogsPage() {
       return
     }
 
-    const { error: uploadErr } = await supabase.storage
-      .from('catalogs')
-      .upload(target.file_path, file, { upsert: true, contentType: 'application/pdf' })
-
-    if (uploadErr) {
-      setError(uploadErr.message)
-      return
+    try {
+      const { signedUrl } = await adminFetch<{ signedUrl: string }>('create_upload_url', {
+        file_path: target.file_path,
+        upsert: true,
+      })
+      const putResp = await fetch(signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: file,
+      })
+      if (!putResp.ok) {
+        throw new Error(`Upload failed (${putResp.status})`)
+      }
+      await handleReindex(target)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to replace file.')
     }
-
-    await handleReindex(target)
   }
 
   async function handleConfirmDelete() {
@@ -225,21 +210,19 @@ export function CatalogsPage() {
 
     setDeleting(true)
     setError(null)
-    await supabase.storage.from('catalogs').remove([deleteModalCatalog.file_path])
-    const { error: delErr } = await supabase
-      .from('catalogs')
-      .delete()
-      .eq('id', deleteModalCatalog.id)
-
-    setDeleting(false)
-    if (delErr) {
-      setError(delErr.message)
-      return
+    try {
+      await adminFetch('delete_catalog', {
+        id: deleteModalCatalog.id,
+        file_path: deleteModalCatalog.file_path,
+      })
+      setDeleteModalCatalog(null)
+      setDeleteConfirmText('')
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete catalog.')
+    } finally {
+      setDeleting(false)
     }
-
-    setDeleteModalCatalog(null)
-    setDeleteConfirmText('')
-    await loadData()
   }
 
   function renderStatus(c: Catalog) {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { supabase } from '../lib/supabase'
+import { adminFetch } from '../lib/adminAuth'
 import type { Brand } from '../types/db'
 
 export function BrandsPage() {
@@ -20,28 +20,21 @@ export function BrandsPage() {
   async function loadBrands() {
     setLoading(true)
     setError(null)
-    const { data, error: fetchErr } = await supabase
-      .from('brands')
-      .select('id, name, part_regex, created_at, catalogs(count)')
-      .order('name', { ascending: true })
-
-    setLoading(false)
-    if (fetchErr) {
-      setError(fetchErr.message)
-      return
-    }
-
-    const mapped: Brand[] = (data ?? []).map((row) => {
-      const catRel = row.catalogs as unknown as Array<{ count: number }> | null
-      return {
+    try {
+      const res = await adminFetch<{ brands: Array<Brand & { catalogs?: Array<{ count: number }> }> }>('list_brands')
+      const mapped: Brand[] = (res.brands ?? []).map((row) => ({
         id: row.id,
         name: row.name,
         part_regex: row.part_regex,
         created_at: row.created_at,
-        catalog_count: catRel?.[0]?.count ?? 0,
-      }
-    })
-    setBrands(mapped)
+        catalog_count: row.catalogs?.[0]?.count ?? 0,
+      }))
+      setBrands(mapped)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load brands.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -70,19 +63,16 @@ export function BrandsPage() {
     }
 
     setAdding(true)
-    const { error: insertErr } = await supabase
-      .from('brands')
-      .insert({ name: trimmedName, part_regex: trimmedRegex })
-    setAdding(false)
-
-    if (insertErr) {
-      setError(insertErr.message)
-      return
+    try {
+      await adminFetch('add_brand', { name: trimmedName, part_regex: trimmedRegex })
+      setNewName('')
+      setNewRegex('')
+      await loadBrands()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add brand.')
+    } finally {
+      setAdding(false)
     }
-
-    setNewName('')
-    setNewRegex('')
-    await loadBrands()
   }
 
   function startEdit(brand: Brand) {
@@ -116,22 +106,22 @@ export function BrandsPage() {
     const regexChanged = (brand.part_regex ?? null) !== trimmedRegex
 
     setSavingId(brand.id)
-    const { error: updErr } = await supabase
-      .from('brands')
-      .update({ name: trimmedName, part_regex: trimmedRegex })
-      .eq('id', brand.id)
-    setSavingId(null)
-
-    if (updErr) {
-      setError(updErr.message)
-      return
+    try {
+      await adminFetch('update_brand', {
+        id: brand.id,
+        name: trimmedName,
+        part_regex: trimmedRegex,
+      })
+      setEditingId(null)
+      if (regexChanged && (brand.catalog_count ?? 0) > 0) {
+        setNotice(`Part number pattern updated for ${trimmedName}. Re-index its catalogs in Catalogs to apply.`)
+      }
+      await loadBrands()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update brand.')
+    } finally {
+      setSavingId(null)
     }
-
-    setEditingId(null)
-    if (regexChanged && (brand.catalog_count ?? 0) > 0) {
-      setNotice(`Part number pattern updated for ${trimmedName}. Re-index its catalogs in Catalogs to apply.`)
-    }
-    await loadBrands()
   }
 
   async function handleDelete(brand: Brand) {
@@ -139,12 +129,12 @@ export function BrandsPage() {
     setError(null)
     setNotice(null)
 
-    const { error: delErr } = await supabase.from('brands').delete().eq('id', brand.id)
-    if (delErr) {
-      setError(delErr.message)
-      return
+    try {
+      await adminFetch('delete_brand', { id: brand.id })
+      await loadBrands()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete brand.')
     }
-    await loadBrands()
   }
 
   return (

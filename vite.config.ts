@@ -23,7 +23,11 @@ function localApiPlugin(): Plugin {
               ? './api/ingest-batch.ts'
               : route === '/api/scopes'
                 ? './api/scopes.ts'
-                : null
+                : route === '/api/admin-login'
+                  ? './api/admin-login.ts'
+                  : route === '/api/admin'
+                    ? './api/admin.ts'
+                    : null
 
         if (!handlerPath) {
           res.statusCode = 404

@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { setAdminSession } from '../lib/adminAuth'
 import { navigate } from '../lib/router'
-import { ALLOWED_ADMIN_EMAIL, isConfigured, supabase } from '../lib/supabase'
 
 export function LoginPage() {
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -12,35 +11,38 @@ export function LoginPage() {
     e.preventDefault()
     setError(null)
 
-    if (!isConfigured()) {
-      setError('Supabase environment variables are not configured.')
-      return
-    }
-
     const trimmedEmail = email.trim().toLowerCase()
-    if (!trimmedEmail || !password) {
-      setError('Enter both email and password.')
-      return
-    }
-
-    if (ALLOWED_ADMIN_EMAIL && trimmedEmail !== ALLOWED_ADMIN_EMAIL) {
-      setError('This account is not authorized to access ToolFinder.')
+    if (!trimmedEmail) {
+      setError('Enter your admin email address.')
       return
     }
 
     setSubmitting(true)
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password,
-    })
-    setSubmitting(false)
+    try {
+      const resp = await fetch('/api/admin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail }),
+      })
 
-    if (signInError) {
-      setError(signInError.message)
-      return
+      const json = (await resp.json()) as {
+        token?: string
+        email?: string
+        error?: string
+      }
+
+      if (!resp.ok || !json.token || !json.email) {
+        setError(json.error ?? 'This email is not authorized.')
+        return
+      }
+
+      setAdminSession({ token: json.token, email: json.email })
+      navigate('/admin')
+    } catch {
+      setError('Could not reach the server. Try again.')
+    } finally {
+      setSubmitting(false)
     }
-
-    navigate('/admin')
   }
 
   return (
@@ -48,7 +50,9 @@ export function LoginPage() {
       <div className="max-w-[400px] mx-auto">
         <div className="mb-6">
           <h1 className="text-[20px] font-semibold text-ink mb-1">ToolFinder Admin</h1>
-          <p className="text-[13px] text-ink-2">Sign in to manage catalogs, brands, and synonyms.</p>
+          <p className="text-[13px] text-ink-2">
+            Enter your admin email to manage catalogs, brands, and synonyms.
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="bg-surface border border-line rounded-[4px] p-6">
@@ -67,21 +71,6 @@ export function LoginPage() {
             />
           </div>
 
-          <div className="mb-4">
-            <label htmlFor="login-password" className="block text-[13px] font-semibold text-ink mb-1">
-              Password
-            </label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-10 px-3 bg-surface text-ink border border-line rounded-[4px] text-[15px]"
-            />
-          </div>
-
           {error && (
             <p role="alert" className="text-[13px] text-bad mb-4">
               {error}
@@ -93,7 +82,7 @@ export function LoginPage() {
             disabled={submitting}
             className="h-10 px-4 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60"
           >
-            {submitting ? 'Signing in...' : 'Sign in'}
+            {submitting ? 'Signing in...' : 'Continue to Admin'}
           </button>
         </form>
 
