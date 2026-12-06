@@ -112,6 +112,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const pdfBytes = new Uint8Array(await fileBlob.arrayBuffer())
 
     // Load pdfjs-dist legacy build and inline worker handler for Vercel serverless
+    // @ts-expect-error pdfjs-dist worker module has no bundled .d.ts
     const pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs')
     ;(globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
