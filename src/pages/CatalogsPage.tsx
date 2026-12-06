@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddCatalogForm } from '../components/AddCatalogForm'
 import { adminFetch, getAdminSession } from '../lib/adminAuth'
+import { generateSampleContactSheet, type SamplePicture } from '../lib/pictureSampler'
 import type { Brand, Catalog } from '../types/db'
 
 type SortField = 'brand' | 'name' | 'date'
@@ -21,6 +22,10 @@ export function CatalogsPage() {
   const [deleteModalCatalog, setDeleteModalCatalog] = useState<Catalog | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [deleting, setDeleting] = useState(false)
+
+  const [sampleModalCatalog, setSampleModalCatalog] = useState<Catalog | null>(null)
+  const [sampleLoadingMsg, setSampleLoadingMsg] = useState<string | null>(null)
+  const [samplePictures, setSamplePictures] = useState<SamplePicture[]>([])
 
   const replaceTargetRef = useRef<Catalog | null>(null)
   const replaceInputRef = useRef<HTMLInputElement | null>(null)
@@ -225,6 +230,28 @@ export function CatalogsPage() {
     }
   }
 
+  async function handleTestPictures(c: Catalog) {
+    setError(null)
+    setSampleModalCatalog(c)
+    setSamplePictures([])
+    setSampleLoadingMsg('Preparing PDF URL...')
+    try {
+      const { signedUrl } = await adminFetch<{ signedUrl: string }>('get_catalog_download_url', {
+        file_path: c.file_path,
+      })
+      const samples = await generateSampleContactSheet(
+        signedUrl,
+        c.empty_page_numbers ?? [],
+        (msg) => setSampleLoadingMsg(msg),
+      )
+      setSamplePictures(samples)
+      setSampleLoadingMsg(null)
+    } catch (err) {
+      setSampleLoadingMsg(null)
+      setError(err instanceof Error ? err.message : 'Failed to generate test pictures.')
+    }
+  }
+
   function renderStatus(c: Catalog) {
     if (c.status === 'ready') {
       return (
@@ -396,6 +423,13 @@ export function CatalogsPage() {
                       )}
                       <button
                         type="button"
+                        onClick={() => void handleTestPictures(c)}
+                        className="bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                      >
+                        Test pictures
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => triggerReplaceFile(c)}
                         className="bg-transparent border-0 p-0 text-ink underline cursor-pointer"
                       >
@@ -473,6 +507,13 @@ export function CatalogsPage() {
                   )}
                   <button
                     type="button"
+                    onClick={() => void handleTestPictures(c)}
+                    className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                  >
+                    Test pictures
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => triggerReplaceFile(c)}
                     className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
                   >
@@ -528,6 +569,76 @@ export function CatalogsPage() {
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {sampleModalCatalog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="test-pictures-title"
+          className="fixed inset-0 bg-bg/90 flex items-center justify-center p-4 overflow-y-auto z-20"
+        >
+          <div className="bg-surface border border-line rounded-[4px] max-w-[900px] w-full p-6 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div>
+                <h2 id="test-pictures-title" className="text-[15px] font-semibold text-ink">
+                  Test pictures — {sampleModalCatalog.name} (10 samples, not saved)
+                </h2>
+                <p className="text-[13px] text-ink-2">
+                  Review crop boxes and image_kind before generating all pages.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSampleModalCatalog(null)
+                  setSamplePictures([])
+                }}
+                className="h-10 px-4 bg-surface text-ink border border-line rounded-[4px] text-[15px] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {sampleLoadingMsg && (
+              <p className="text-[15px] text-ink-2 my-6">{sampleLoadingMsg}</p>
+            )}
+
+            {!sampleLoadingMsg && samplePictures.length === 0 && (
+              <p className="text-[15px] text-ink-2 my-6">No sample pictures generated.</p>
+            )}
+
+            {samplePictures.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {samplePictures.map((s, idx) => (
+                  <div
+                    key={idx}
+                    className="border border-line rounded-[4px] p-3 flex items-start gap-3 bg-bg"
+                  >
+                    <img
+                      src={s.dataUrl}
+                      alt={s.title}
+                      width={96}
+                      height={96}
+                      className="w-24 h-24 shrink-0 object-contain bg-[#FFFFFF] border border-line rounded-[4px] p-1"
+                    />
+                    <div className="min-w-0 flex-1 text-[13px]">
+                      <div className="text-ink-2 mb-0.5">
+                        {s.category} · p. {s.page} · <span className="font-mono text-ink">{s.imageKind}</span>
+                      </div>
+                      <div className="font-semibold text-ink text-[15px] line-clamp-2 mb-1">
+                        {s.title}
+                      </div>
+                      <div className="font-mono text-[12px] text-ink-2">
+                        bbox: [{s.bbox.x0.toFixed(2)}, {s.bbox.y0.toFixed(2)}, {s.bbox.x1.toFixed(2)}, {s.bbox.y1.toFixed(2)}]
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

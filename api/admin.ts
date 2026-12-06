@@ -107,6 +107,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return
       }
 
+      case 'get_catalog_download_url': {
+        const filePath = String(body.file_path ?? '')
+        const { data, error } = await supabase.storage
+          .from('catalogs')
+          .createSignedUrl(filePath, 3600)
+        if (error || !data?.signedUrl) {
+          throw new Error(error?.message ?? 'Failed to create download URL')
+        }
+        res.status(200).json({ signedUrl: data.signedUrl })
+        return
+      }
+
       case 'create_catalog': {
         const { error } = await supabase.from('catalogs').insert({
           id: body.id,
