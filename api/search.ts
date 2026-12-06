@@ -34,6 +34,77 @@ async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown>> {
   return JSON.parse(raw) as Record<string, unknown>
 }
 
+function extractSizeSpec(text: string): string {
+  const specs: string[] = []
+  const patterns = [
+    /\b\d+(?:\.\d+)?(?:\s*[-–x×]\s*\d+(?:\.\d+)?)?\s*(?:mm|cm|in|inch|nm|ft-lb|psi|bar|kg|g)\b/gi,
+    /\b\d{1,2}\/\d{1,2}"(?:\s*(?:dr\.?|drive|sq\.?))?/gi,
+    /\b\d+\s*(?:pc|pcs|piece)s?\b/gi,
+  ]
+  for (const re of patterns) {
+    const matches = text.match(re)
+    if (matches) {
+      for (const m of matches) {
+        const clean = m.trim()
+        if (!specs.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+          specs.push(clean)
+        }
+        if (specs.length >= 2) break
+      }
+    }
+    if (specs.length >= 2) break
+  }
+  return specs.join(', ')
+}
+
+function buildCompactTitle(
+  content: string,
+  partNos: string[],
+  searchTerms: string[],
+): { shortTitle: string; size: string } {
+  const lines = content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 3)
+
+  const termsLower = searchTerms.map((t) => t.toLowerCase()).filter(Boolean)
+
+  let bestLine = lines[0] ?? content.slice(0, 90)
+  let bestScore = -1
+
+  for (const line of lines) {
+    const lower = line.toLowerCase()
+    let score = 0
+    for (const t of termsLower) {
+      if (lower.includes(t)) score += 3
+    }
+    for (const p of partNos) {
+      if (line.includes(p)) score += 2
+    }
+    if (/\d+\s*(?:mm|nm|pc|pcs|")/i.test(line)) score += 2
+    // Penalize Table-of-Contents-like lines with lots of standalone page numbers
+    const standaloneNums = (line.match(/\b\d{1,3}\b/g) ?? []).length
+    if (standaloneNums >= 4) score -= 3
+
+    if (score > bestScore) {
+      bestScore = score
+      bestLine = line
+    }
+  }
+
+  let cleaned = bestLine
+  for (const p of partNos) {
+    cleaned = cleaned.replace(p, ' ')
+  }
+  cleaned = cleaned.replace(/\s+/g, ' ').trim()
+  if (!cleaned) cleaned = bestLine
+
+  const shortTitle = cleaned.length > 85 ? `${cleaned.slice(0, 82).trim()}...` : cleaned
+  const size = extractSizeSpec(bestLine) || extractSizeSpec(content)
+
+  return { shortTitle, size }
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' })
@@ -193,10 +264,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const results = await Promise.all(
       pageRows.map(async (row) => {
-        const contentLower = String(row.content ?? '').toLowerCase()
+        const rawContent = String(row.content ?? '')
+        const contentLower = rawContent.toLowerCase()
+        const partNos = Array.isArray(row.part_nos) ? (row.part_nos as string[]) : []
         const matchedExp = expanded.expansionMap.find((m) =>
           contentLower.includes(m.expanded.toLowerCase()),
         )
+        const { shortTitle, size } = buildCompactTitle(rawContent, partNos, [
+          ...expanded.originalTerms,
+          ...expanded.expandedTerms,
+        ])
         return {
           chunk_id: row.chunk_id,
           catalog_id: row.catalog_id,
@@ -205,8 +282,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           brand_id: row.brand_id,
           brand_name: row.brand_name,
           page: row.page,
-          part_nos: row.part_nos ?? [],
-          snippet: row.snippet || String(row.content ?? '').slice(0, 220),
+          part_nos: partNos,
+          short_title: shortTitle,
+          size,
+          snippet: row.snippet || rawContent.slice(0, 260),
           matched_via: matchedExp
             ? { source: matchedExp.source, expanded: matchedExp.expanded }
             : null,
@@ -214,6 +293,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
       }),
     )
+
+    // Prioritize actual tool entries that have part numbers over prose/TOC chunks
+    results.sort((a, b) => {
+      const aHasPart = a.part_nos.length > 0 ? 1 : 0
+      const bHasPart = b.part_nos.length > 0 ? 1 : 0
+      return bHasPart - aHasPart
+    })
 
     res.status(200).json({
       mode_ran: 'name',

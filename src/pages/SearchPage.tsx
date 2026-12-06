@@ -34,6 +34,8 @@ interface NameHit {
   brand_name: string
   page: number
   part_nos: string[]
+  short_title?: string
+  size?: string
   snippet: string
   matched_via: { source: string; expanded: string } | null
   file_url: string
@@ -99,6 +101,16 @@ export function SearchPage() {
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<SearchResponse | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [expandedDescIds, setExpandedDescIds] = useState<Set<string>>(new Set())
+
+  function toggleDescription(id: string) {
+    setExpandedDescIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   // Load active & ready catalogs for scope dropdown
   useEffect(() => {
@@ -150,6 +162,7 @@ export function SearchPage() {
       } else {
         setSearching(true)
         setError(null)
+        setExpandedDescIds(new Set())
       }
 
       localStorage.setItem(STORAGE_SCOPE_KEY, opts.nextScope)
@@ -571,9 +584,10 @@ export function SearchPage() {
                   <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
                     <table className="w-full border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line text-[13px] text-ink-2">
+                        <tr className="bg-bg border-b border-line text-[13px] text-ink-2">
                           <th className="py-2 px-3 font-semibold">Part no.</th>
-                          <th className="py-2 px-3 font-semibold">Description</th>
+                          <th className="py-2 px-3 font-semibold">Tool</th>
+                          <th className="py-2 px-3 font-semibold">Size</th>
                           <th className="py-2 px-3 font-semibold">Brand</th>
                           <th className="py-2 px-3 font-semibold">Catalog</th>
                           <th className="py-2 px-3 font-semibold">Link</th>
@@ -582,18 +596,19 @@ export function SearchPage() {
                       <tbody>
                         {data.results.map((hit) => {
                           const primaryPart = hit.part_nos[0] ?? ''
+                          const isExpanded = expandedDescIds.has(hit.chunk_id)
                           return (
                             <tr
                               key={hit.chunk_id}
                               className="border-b border-line last:border-b-0 min-h-[44px]"
                             >
-                              <td className="py-2 px-3 align-top">
+                              <td className="py-2.5 px-3 align-top">
                                 {primaryPart ? (
                                   <button
                                     type="button"
                                     onClick={() => copyPartNo(hit.chunk_id, primaryPart)}
                                     title="Click to copy part number"
-                                    className="part-no bg-transparent border-0 p-0 text-ink cursor-pointer text-[13px]"
+                                    className="part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
                                   >
                                     {copiedId === hit.chunk_id ? 'Copied' : primaryPart}
                                   </button>
@@ -601,24 +616,41 @@ export function SearchPage() {
                                   <span className="text-[13px] text-ink-2">—</span>
                                 )}
                               </td>
-                              <td className="py-2 px-3 align-top">
-                                <div className="text-[15px] text-ink">
-                                  {renderHighlightedSnippet(hit.snippet)}
+                              <td className="py-2.5 px-3 align-top">
+                                <div className="text-[15px] text-ink font-semibold">
+                                  {hit.short_title || 'Tool entry'}
                                 </div>
-                                {hit.matched_via && (
-                                  <div className="text-[13px] text-ink-2 mt-1">
-                                    Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
-                                    {hit.matched_via.source}&rdquo;
+                                <div className="flex flex-wrap items-center gap-3 mt-1 text-[13px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleDescription(hit.chunk_id)}
+                                    className="bg-transparent border-0 p-0 text-ink-2 hover:text-ink underline cursor-pointer"
+                                  >
+                                    {isExpanded ? 'Hide description' : 'More description'}
+                                  </button>
+                                  {hit.matched_via && (
+                                    <span className="text-ink-2">
+                                      Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
+                                      {hit.matched_via.source}&rdquo;
+                                    </span>
+                                  )}
+                                </div>
+                                {isExpanded && (
+                                  <div className="mt-2 pt-2 border-t border-line text-[13px] text-ink-2">
+                                    {renderHighlightedSnippet(hit.snippet)}
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2 px-3 align-top whitespace-nowrap text-[13px]">
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px] font-mono text-ink">
+                                {hit.size || '—'}
+                              </td>
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px]">
                                 {hit.brand_name}
                               </td>
-                              <td className="py-2 px-3 align-top whitespace-nowrap text-[13px] text-ink-2">
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px] text-ink-2">
                                 {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
                               </td>
-                              <td className="py-2 px-3 align-top whitespace-nowrap text-[13px]">
+                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px]">
                                 <a
                                   href={`${hit.file_url}#page=${hit.page}`}
                                   target="_blank"
@@ -639,34 +671,50 @@ export function SearchPage() {
                   <div className="sm:hidden bg-surface border border-line rounded-[4px]">
                     {data.results.map((hit) => {
                       const primaryPart = hit.part_nos[0] ?? ''
+                      const isExpanded = expandedDescIds.has(hit.chunk_id)
                       return (
                         <div
                           key={hit.chunk_id}
-                          className="p-3 border-b border-line last:border-b-0"
+                          className="p-4 border-b border-line last:border-b-0"
                         >
-                          <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="grid grid-cols-[1.618fr_1fr] items-center gap-2 mb-1">
                             {primaryPart ? (
                               <button
                                 type="button"
                                 onClick={() => copyPartNo(hit.chunk_id, primaryPart)}
-                                className="part-no min-h-[44px] bg-transparent border-0 p-0 text-ink cursor-pointer text-[13px] font-semibold"
+                                className="part-no text-left min-h-[44px] bg-transparent border-0 p-0 text-ink cursor-pointer text-[13px] font-semibold"
                               >
                                 {copiedId === hit.chunk_id ? 'Copied' : primaryPart}
                               </button>
                             ) : (
                               <span className="text-[13px] text-ink-2">—</span>
                             )}
-                            <span className="text-[13px] text-ink-2">{hit.brand_name}</span>
+                            <span className="text-right text-[13px] text-ink-2">
+                              {hit.size ? `${hit.size} · ` : ''}
+                              {hit.brand_name}
+                            </span>
                           </div>
-                          <div className="text-[15px] text-ink mb-2">
-                            {renderHighlightedSnippet(hit.snippet)}
-                            {hit.matched_via && (
-                              <div className="text-[13px] text-ink-2 mt-1">
-                                Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
-                                {hit.matched_via.source}&rdquo;
-                              </div>
-                            )}
+                          <div className="text-[15px] font-semibold text-ink mb-1 leading-[1.618]">
+                            {hit.short_title || 'Tool entry'}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleDescription(hit.chunk_id)}
+                            className="min-h-[44px] bg-transparent border-0 p-0 text-[13px] text-ink-2 underline cursor-pointer"
+                          >
+                            {isExpanded ? 'Hide description' : 'More description'}
+                          </button>
+                          {isExpanded && (
+                            <div className="text-[13px] leading-[1.618] text-ink-2 mb-2 pt-2 border-t border-line">
+                              {renderHighlightedSnippet(hit.snippet)}
+                              {hit.matched_via && (
+                                <div className="mt-1">
+                                  Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
+                                  {hit.matched_via.source}&rdquo;
+                                </div>
+                              )}
+                            </div>
+                          )}
                           <div className="flex items-center justify-between text-[13px]">
                             <span className="text-ink-2">
                               {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
