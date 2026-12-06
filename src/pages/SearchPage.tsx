@@ -287,7 +287,7 @@ export function SearchPage() {
     <section>
       <form
         onSubmit={handleSubmit}
-        className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 mb-6"
+        className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 mb-[26px] sm:mb-6"
       >
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1">
@@ -305,38 +305,40 @@ export function SearchPage() {
             />
           </div>
 
-          <div className="sm:w-[250px]">
-            <label htmlFor="search-scope" className="block text-[13px] font-semibold text-ink mb-1.5">
-              Search in
-            </label>
-            <select
-              id="search-scope"
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              className="w-full h-12 px-3 bg-bg text-ink border border-line rounded-[4px] text-[15px]"
-            >
-              <option value="all">All catalogs</option>
-              {Array.from(brandGroups.entries()).map(([brandId, group]) => (
-                <optgroup key={brandId} label={group.brandName}>
-                  <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
-                  {group.items.map((item) => (
-                    <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
-                      {group.brandName} &gt; {item.catalogName}
-                      {item.year ? ` ${item.year}` : ''}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+          <div className="grid grid-cols-[1.618fr_1fr] sm:flex sm:items-end gap-2.5 sm:gap-3">
+            <div className="sm:w-[250px]">
+              <label htmlFor="search-scope" className="block text-[13px] font-semibold text-ink mb-1.5">
+                Search in
+              </label>
+              <select
+                id="search-scope"
+                value={scope}
+                onChange={(e) => setScope(e.target.value)}
+                className="w-full h-12 px-3 bg-bg text-ink border border-line rounded-[4px] text-[15px]"
+              >
+                <option value="all">All catalogs</option>
+                {Array.from(brandGroups.entries()).map(([brandId, group]) => (
+                  <optgroup key={brandId} label={group.brandName}>
+                    <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
+                    {group.items.map((item) => (
+                      <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
+                        {group.brandName} &gt; {item.catalogName}
+                        {item.year ? ` ${item.year}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
 
-          <button
-            type="submit"
-            disabled={searching}
-            className="h-12 px-6 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60"
-          >
-            Search
-          </button>
+            <button
+              type="submit"
+              disabled={searching}
+              className="h-12 px-4 sm:px-6 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60 self-end"
+            >
+              Search
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 mt-4 text-[13px]">
@@ -375,12 +377,12 @@ export function SearchPage() {
       </form>
 
       {!searching && !error && !data && (
-        <div className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-[26px] sm:gap-6">
           <div>
             <h2 className="text-[13px] font-semibold text-ink-2 uppercase tracking-wide mb-2">
               Search by tool name
             </h2>
-            <p className="text-[15px] text-ink mb-3">
+            <p className="text-[15px] leading-[1.618] sm:leading-[1.5] text-ink mb-3">
               Matches synonyms, regional trade names, and sizes across all active catalogs.
             </p>
             <div className="flex flex-wrap gap-2 text-[13px]">
@@ -397,7 +399,7 @@ export function SearchPage() {
                       nextExcluded: [],
                     })
                   }}
-                  className="px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
                 >
                   {ex}
                 </button>
@@ -405,11 +407,11 @@ export function SearchPage() {
             </div>
           </div>
 
-          <div className="sm:border-l sm:border-line sm:pl-6">
+          <div className="border-t border-line pt-[26px] sm:border-t-0 sm:pt-0 sm:border-l sm:border-line sm:pl-6">
             <h2 className="text-[13px] font-semibold text-ink-2 uppercase tracking-wide mb-2">
               Search by part number
             </h2>
-            <p className="text-[15px] text-ink mb-3">
+            <p className="text-[15px] leading-[1.618] sm:leading-[1.5] text-ink mb-3">
               Strict exact lookup ignoring spaces and dashes. Shows every catalog and page hit.
             </p>
             <div className="flex flex-wrap gap-2 text-[13px]">
@@ -426,7 +428,7 @@ export function SearchPage() {
                       nextExcluded: [],
                     })
                   }}
-                  className="part-no px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
+                  className="part-no min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
                 >
                   {ex}
                 </button>

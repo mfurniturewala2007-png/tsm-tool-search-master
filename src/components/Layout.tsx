@@ -86,7 +86,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
         </div>
       </header>
 
-      <div className="max-w-[1100px] px-4 sm:px-6 py-6">
+      <div className="max-w-[1100px] px-4 sm:px-6 py-4 sm:py-6">
         {isAdmin && (
           <nav
             aria-label="Admin sections"
@@ -98,7 +98,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin')
               }}
-              className={`pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
                 pathname === '/admin'
                   ? 'border-accent text-ink font-semibold'
                   : 'border-transparent text-ink-2 hover:text-ink'
@@ -112,7 +112,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/brands')
               }}
-              className={`pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
                 pathname === '/admin/brands'
                   ? 'border-accent text-ink font-semibold'
                   : 'border-transparent text-ink-2 hover:text-ink'
@@ -126,7 +126,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/synonyms')
               }}
-              className={`pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
                 pathname === '/admin/synonyms'
                   ? 'border-accent text-ink font-semibold'
                   : 'border-transparent text-ink-2 hover:text-ink'

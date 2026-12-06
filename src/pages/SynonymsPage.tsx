@@ -164,8 +164,9 @@ export function SynonymsPage() {
       ) : rows.length === 0 ? (
         <p className="text-[15px] text-ink-2">No synonyms configured.</p>
       ) : (
-        <div className="bg-surface border border-line rounded-[4px] overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+        <>
+          <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
+            <table className="w-full border-collapse text-left">
             <thead>
               <tr className="bg-bg border-b border-line text-[13px] text-ink-2">
                 <th className="py-2 px-3 font-semibold">Main term</th>
@@ -267,6 +268,95 @@ export function SynonymsPage() {
             </tbody>
           </table>
         </div>
+
+          {/* Mobile stacked rows */}
+          <div className="sm:hidden bg-surface border border-line rounded-[4px]">
+            {rows.map((row) => {
+              const isEditing = editingId === row.id
+              const isConfirmingDelete = confirmDeleteId === row.id
+              return (
+                <div key={row.id} className="p-4 border-b border-line last:border-b-0">
+                  {isEditing ? (
+                    <div className="space-y-3">
+                      <input
+                        type="text"
+                        aria-label="Edit main term"
+                        value={editCanonical}
+                        onChange={(e) => setEditCanonical(e.target.value)}
+                        className="w-full h-10 px-3 bg-surface text-ink border border-line rounded-[4px] text-[15px]"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Edit aliases"
+                        value={editAliases}
+                        onChange={(e) => setEditAliases(e.target.value)}
+                        className="w-full h-10 px-3 bg-surface text-ink border border-line rounded-[4px] text-[15px]"
+                      />
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveEdit(row.id)}
+                          className="h-10 px-4 bg-accent text-accent-text font-semibold text-[13px] rounded-[4px] border-0 cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="h-10 px-4 bg-surface text-ink border border-line text-[13px] rounded-[4px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="font-semibold text-[15px] text-ink mb-1">{row.canonical}</div>
+                      <p className="text-[15px] leading-[1.618] text-ink-2 mb-2">
+                        {row.aliases.join(', ')}
+                      </p>
+                      {isConfirmingDelete ? (
+                        <div className="flex items-center gap-4 text-[13px]">
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(row.id)}
+                            className="min-h-[44px] bg-transparent border-0 p-0 text-bad font-semibold underline cursor-pointer"
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-4 text-[13px]">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(row)}
+                            className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(row.id)}
+                            className="min-h-[44px] bg-transparent border-0 p-0 text-bad underline cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </>
       )}
     </section>
   )

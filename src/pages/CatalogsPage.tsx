@@ -315,8 +315,9 @@ export function CatalogsPage() {
       ) : catalogs.length === 0 ? (
         <p className="text-[15px] text-ink-2">No catalogs uploaded yet.</p>
       ) : (
-        <div className="bg-surface border border-line rounded-[4px] overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+        <>
+          <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
+            <table className="w-full border-collapse text-left">
             <thead>
               <tr className="bg-bg border-b border-line text-[13px] text-ink-2">
                 <th className="py-2 px-3 font-semibold">
@@ -424,6 +425,81 @@ export function CatalogsPage() {
             </tbody>
           </table>
         </div>
+
+          {/* Mobile stacked rows (1.618:1 proportions) */}
+          <div className="sm:hidden bg-surface border border-line rounded-[4px]">
+            {sortedCatalogs.map((c) => (
+              <div key={c.id} className="p-4 border-b border-line last:border-b-0">
+                <div className="grid grid-cols-[1.618fr_1fr] items-start gap-2 mb-2">
+                  <div>
+                    <div className="font-semibold text-[15px] text-ink">{c.name}</div>
+                    <div className="text-[13px] text-ink-2">
+                      {c.brand_name}
+                      {c.year ? ` · ${c.year}` : ''}
+                      {c.page_count > 0 ? ` · ${c.page_count}p` : ''}
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center justify-end gap-2 text-[13px] min-h-[44px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={c.is_active}
+                      onChange={() => void handleToggleActive(c)}
+                      className="w-4 h-4 accent-accent cursor-pointer"
+                    />
+                    <span>{c.is_active ? 'In search' : 'Hidden'}</span>
+                  </label>
+                </div>
+
+                <div className="mb-3">{renderStatus(c)}</div>
+
+                <div className="flex flex-wrap items-center gap-4 text-[13px]">
+                  {(c.status === 'queued' || c.status === 'processing') && (
+                    <button
+                      type="button"
+                      onClick={() => void runBatchLoop(c.id)}
+                      className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                    >
+                      Resume
+                    </button>
+                  )}
+                  {c.status === 'failed' && (
+                    <button
+                      type="button"
+                      onClick={() => void runBatchLoop(c.id)}
+                      className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => triggerReplaceFile(c)}
+                    className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                  >
+                    Replace file
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleReindex(c)}
+                    className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                  >
+                    Re-index
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteModalCatalog(c)
+                      setDeleteConfirmText('')
+                    }}
+                    className="min-h-[44px] bg-transparent border-0 p-0 text-bad underline cursor-pointer"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {emptyModalCatalog && (
