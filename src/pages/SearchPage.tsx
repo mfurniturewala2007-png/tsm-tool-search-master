@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { navigate } from '../lib/router'
 
 type SearchMode = 'auto' | 'part' | 'name'
@@ -51,6 +51,28 @@ interface SearchResponse {
   has_more: boolean
 }
 
+interface VariantItem {
+  id: string
+  partNo: string
+  size: string
+  desc: string
+  matched: boolean
+}
+
+interface GroupedResult {
+  key: string
+  brandName: string
+  catalogId: string
+  catalogName: string
+  catalogYear: number | null
+  page: number
+  title: string
+  description: string
+  fileUrl: string
+  matchedVia: { source: string; expanded: string } | null
+  variants: VariantItem[]
+}
+
 const STORAGE_SCOPE_KEY = 'tf_last_scope'
 const STORAGE_MODE_KEY = 'tf_last_mode'
 
@@ -69,8 +91,70 @@ function renderHighlightedSnippet(snippet: string) {
   })
 }
 
-function formatCatalogPage(name: string, year: number | null, page: number): string {
-  return year ? `${name} ${year}, p. ${page}` : `${name}, p. ${page}`
+function formatMetaLine(brand: string, catalog: string, year: number | null, page: number): string {
+  const catLabel = year ? `${catalog} ${year}` : catalog
+  return `${brand} · ${catLabel} · p. ${page}`
+}
+
+function groupNameHits(hits: NameHit[], query: string): GroupedResult[] {
+  const queryTokens = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+
+  const groups = new Map<string, GroupedResult>()
+
+  for (const hit of hits) {
+    const title = hit.short_title || 'Tool entry'
+    const key = `${hit.catalog_id}::${hit.page}::${title.toLowerCase()}`
+    const existing = groups.get(key)
+
+    const variantsToAdd: VariantItem[] =
+      hit.part_nos.length > 0
+        ? hit.part_nos.map((p, idx) => {
+            const pLower = p.toLowerCase()
+            const sLower = (hit.size ?? '').toLowerCase()
+            const matched = queryTokens.some((t) => pLower.includes(t) || sLower.includes(t))
+            return {
+              id: `${hit.chunk_id}-${idx}`,
+              partNo: p,
+              size: hit.size || '—',
+              desc: title,
+              matched,
+            }
+          })
+        : []
+
+    if (existing) {
+      for (const v of variantsToAdd) {
+        if (!existing.variants.some((ev) => ev.partNo === v.partNo)) {
+          existing.variants.push(v)
+        }
+      }
+      if (!existing.matchedVia && hit.matched_via) {
+        existing.matchedVia = hit.matched_via
+      }
+    } else {
+      groups.set(key, {
+        key,
+        brandName: hit.brand_name,
+        catalogId: hit.catalog_id,
+        catalogName: hit.catalog_name,
+        catalogYear: hit.catalog_year,
+        page: hit.page,
+        title,
+        description: hit.snippet,
+        fileUrl: hit.file_url,
+        matchedVia: hit.matched_via,
+        variants: variantsToAdd,
+      })
+    }
+  }
+
+  return Array.from(groups.values()).map((g) => ({
+    ...g,
+    variants: [...g.variants].sort((a, b) => Number(b.matched) - Number(a.matched)),
+  }))
 }
 
 export function SearchPage() {
@@ -94,6 +178,7 @@ export function SearchPage() {
     return 'auto'
   })
 
+  const [inputFocused, setInputFocused] = useState(false)
   const [submittedQuery, setSubmittedQuery] = useState('')
   const [excludedTerms, setExcludedTerms] = useState<string[]>([])
   const [searching, setSearching] = useState(false)
@@ -101,18 +186,8 @@ export function SearchPage() {
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<SearchResponse | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [expandedDescIds, setExpandedDescIds] = useState<Set<string>>(new Set())
+  const [expandedVariantGroups, setExpandedVariantGroups] = useState<Set<string>>(new Set())
 
-  function toggleDescription(id: string) {
-    setExpandedDescIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  // Load active & ready catalogs for scope dropdown
   useEffect(() => {
     async function loadScopes() {
       try {
@@ -127,7 +202,6 @@ export function SearchPage() {
     void loadScopes()
   }, [])
 
-  // Keyboard shortcut: `/` focuses search
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== '/') return
@@ -162,7 +236,7 @@ export function SearchPage() {
       } else {
         setSearching(true)
         setError(null)
-        setExpandedDescIds(new Set())
+        setExpandedVariantGroups(new Set())
       }
 
       localStorage.setItem(STORAGE_SCOPE_KEY, opts.nextScope)
@@ -180,9 +254,7 @@ export function SearchPage() {
       try {
         const resp = await fetch('/api/search', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             query: trimmed,
             scope: opts.nextScope,
@@ -217,7 +289,6 @@ export function SearchPage() {
     [data],
   )
 
-  // Auto-run if URL has ?q= on initial mount
   const didInitRef = useRef(false)
   useEffect(() => {
     if (didInitRef.current) return
@@ -259,6 +330,19 @@ export function SearchPage() {
     }
   }
 
+  function handleScopeChange(nextScope: string) {
+    setScope(nextScope)
+    localStorage.setItem(STORAGE_SCOPE_KEY, nextScope)
+    if (submittedQuery) {
+      void runSearch({
+        q: submittedQuery,
+        nextScope,
+        nextMode: mode,
+        nextExcluded: excludedTerms,
+      })
+    }
+  }
+
   function handleRemoveExpansion(term: string) {
     const nextExcluded = [...excludedTerms, term]
     setExcludedTerms(nextExcluded)
@@ -278,7 +362,15 @@ export function SearchPage() {
     }, 1500)
   }
 
-  // Group scope options by brand
+  function toggleVariants(key: string) {
+    setExpandedVariantGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   const brandGroups = new Map<string, { brandName: string; items: ScopeOption[] }>()
   for (const opt of scopeOptions) {
     const existing = brandGroups.get(opt.brandId)
@@ -289,6 +381,12 @@ export function SearchPage() {
     }
   }
 
+  const groupedResults = useMemo(() => {
+    if (!data || data.mode_ran !== 'name') return []
+    return groupNameHits(data.results, submittedQuery)
+  }, [data, submittedQuery])
+
+  const hasSearched = Boolean(searching || error || data)
   const distinctCatalogsInResults = data
     ? new Set(data.results.map((r) => r.catalog_id)).size
     : 0
@@ -297,159 +395,105 @@ export function SearchPage() {
     : 0
 
   return (
-    <section>
+    <section className={hasSearched ? 'max-w-[760px]' : 'max-w-[760px] pt-[16vh] sm:pt-[18vh]'}>
       <form
         onSubmit={handleSubmit}
-        className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 mb-[26px] sm:mb-6"
+        className={
+          hasSearched
+            ? 'sticky top-0 z-10 bg-bg py-2 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 sm:py-0 mb-6'
+            : 'mb-6'
+        }
       >
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <div className="flex-1">
-            <label htmlFor="search-query" className="block text-[13px] font-semibold text-ink mb-1.5">
-              Tool name or part number
-            </label>
+        <label htmlFor="search-query" className="sr-only">
+          Tool name or part number
+        </label>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
             <input
               ref={searchInputRef}
               id="search-query"
-              type="search"
-              placeholder="e.g. spanner 19mm or FRX1200"
+              type="text"
+              placeholder="Tool name or part number"
               value={query}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full h-12 px-3.5 bg-bg text-ink border border-line rounded-[4px] text-[15px]"
+              className="w-full h-12 pl-3.5 pr-10 bg-surface text-ink border border-line rounded-[4px] text-[15px]"
             />
-          </div>
 
-          <div className="grid grid-cols-[1.618fr_1fr] sm:flex sm:items-end gap-2.5 sm:gap-3">
-            <div className="sm:w-[250px]">
-              <label htmlFor="search-scope" className="block text-[13px] font-semibold text-ink mb-1.5">
-                Search in
-              </label>
-              <select
-                id="search-scope"
-                value={scope}
-                onChange={(e) => setScope(e.target.value)}
-                className="w-full h-12 px-3 bg-bg text-ink border border-line rounded-[4px] text-[15px]"
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('')
+                  searchInputRef.current?.focus()
+                }}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] bg-transparent border-0 text-ink-2 hover:text-ink cursor-pointer text-[15px]"
               >
-                <option value="all">All catalogs</option>
-                {Array.from(brandGroups.entries()).map(([brandId, group]) => (
-                  <optgroup key={brandId} label={group.brandName}>
-                    <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
-                    {group.items.map((item) => (
-                      <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
-                        {group.brandName} &gt; {item.catalogName}
-                        {item.year ? ` ${item.year}` : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              disabled={searching}
-              className="h-12 px-4 sm:px-6 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60 self-end"
-            >
-              Search
-            </button>
+                x
+              </button>
+            ) : (
+              !inputFocused && (
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-ink-2 border border-line bg-bg px-1.5 py-0.5 rounded-[4px]"
+                >
+                  /
+                </kbd>
+              )
+            )}
           </div>
+
+          <button
+            type="submit"
+            disabled={searching}
+            className="h-12 px-5 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            Search
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 mt-4 text-[13px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-ink-2 mr-1">Mode:</span>
-            {(
-              [
-                ['auto', 'Auto'],
-                ['part', 'Part number only'],
-                ['name', 'Name only'],
-              ] as const
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => handleModeChange(val)}
-                className={`px-2.5 py-1 rounded-[4px] border cursor-pointer text-[13px] min-h-[44px] sm:min-h-0 ${
-                  mode === val
-                    ? 'border-accent bg-accent-soft text-ink font-semibold'
-                    : 'border-line bg-bg text-ink-2 hover:text-ink'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2 text-[13px] text-ink-2">
+          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
+            <span>In:</span>
+            <select
+              aria-label="Search in"
+              value={scope}
+              onChange={(e) => handleScopeChange(e.target.value)}
+              className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
+            >
+              <option value="all">All catalogs</option>
+              {Array.from(brandGroups.entries()).map(([brandId, group]) => (
+                <optgroup key={brandId} label={group.brandName}>
+                  <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
+                  {group.items.map((item) => (
+                    <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
+                      {group.brandName} &gt; {item.catalogName}
+                      {item.year ? ` ${item.year}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[13px] text-ink-2">
-            <span>Press</span>
-            <kbd className="font-mono text-[12px] border border-line bg-bg px-1.5 py-0.5 rounded-[4px] text-ink">
-              /
-            </kbd>
-            <span>to focus</span>
-          </span>
+          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
+            <span>Mode:</span>
+            <select
+              aria-label="Search mode"
+              value={mode}
+              onChange={(e) => handleModeChange(e.target.value as SearchMode)}
+              className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
+            >
+              <option value="auto">Auto</option>
+              <option value="part">Part number only</option>
+              <option value="name">Name only</option>
+            </select>
+          </label>
         </div>
       </form>
-
-      {!searching && !error && !data && (
-        <div className="bg-surface border border-line rounded-[4px] p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-[26px] sm:gap-6">
-          <div>
-            <h2 className="text-[13px] font-semibold text-ink-2 uppercase tracking-wide mb-2">
-              Search by tool name
-            </h2>
-            <p className="text-[15px] leading-[1.618] sm:leading-[1.5] text-ink mb-3">
-              Matches synonyms, regional trade names, and sizes across all active catalogs.
-            </p>
-            <div className="flex flex-wrap gap-2 text-[13px]">
-              {['spanner 19mm', 'snapon ratchet 1/2', 'allen key'].map((ex) => (
-                <button
-                  key={ex}
-                  type="button"
-                  onClick={() => {
-                    setQuery(ex)
-                    void runSearch({
-                      q: ex,
-                      nextScope: scope,
-                      nextMode: mode,
-                      nextExcluded: [],
-                    })
-                  }}
-                  className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
-                >
-                  {ex}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="border-t border-line pt-[26px] sm:border-t-0 sm:pt-0 sm:border-l sm:border-line sm:pl-6">
-            <h2 className="text-[13px] font-semibold text-ink-2 uppercase tracking-wide mb-2">
-              Search by part number
-            </h2>
-            <p className="text-[15px] leading-[1.618] sm:leading-[1.5] text-ink mb-3">
-              Strict exact lookup ignoring spaces and dashes. Shows every catalog and page hit.
-            </p>
-            <div className="flex flex-wrap gap-2 text-[13px]">
-              {['FRX1200', 'SOEXM-710'].map((ex) => (
-                <button
-                  key={ex}
-                  type="button"
-                  onClick={() => {
-                    setQuery(ex)
-                    void runSearch({
-                      q: ex,
-                      nextScope: scope,
-                      nextMode: mode,
-                      nextExcluded: [],
-                    })
-                  }}
-                  className="part-no min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 bg-bg border border-line rounded-[4px] text-ink cursor-pointer"
-                >
-                  {ex}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {searching && <p className="text-[15px] text-ink-2 my-4">Searching...</p>}
 
@@ -489,9 +533,9 @@ export function SearchPage() {
               </p>
 
               {data.exact_hits.length > 0 ? (
-                <div className="mb-8">
+                <div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                    <h2 className="text-[15px] font-semibold text-ink">Exact match</h2>
+                    <h2 className="text-[13px] font-semibold text-ink-2">Exact match</h2>
                     {data.exact_hits.length >= 2 && (
                       <p className="text-[13px] text-ink-2">
                         {data.exact_hits.length} places in {distinctCatalogsInExact}{' '}
@@ -500,24 +544,24 @@ export function SearchPage() {
                     )}
                   </div>
 
-                  <PartHitsTable
+                  <PartHitsBlocks
                     hits={data.exact_hits}
                     copiedId={copiedId}
                     onCopy={copyPartNo}
                   />
                 </div>
               ) : (
-                <div className="mb-6">
-                  <p className="text-[15px] text-ink mb-4">
+                <div>
+                  <p className="text-[15px] text-ink mb-6">
                     No exact match for &ldquo;{submittedQuery}&rdquo;.
                   </p>
 
                   {data.similar_hits.length > 0 && (
                     <div>
-                      <h2 className="text-[15px] font-semibold text-ink mb-2">
+                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
                         Similar part numbers (not exact)
                       </h2>
-                      <PartHitsTable
+                      <PartHitsBlocks
                         hits={data.similar_hits}
                         copiedId={copiedId}
                         onCopy={copyPartNo}
@@ -531,7 +575,7 @@ export function SearchPage() {
             <div>
               {(data.detected_brand || data.expanded_terms.length > 0) && (
                 <div className="text-[13px] text-ink-2 mb-3 flex flex-wrap items-center gap-3">
-                  {data.detected_brand && <span>Brand filter: {data.detected_brand}</span>}
+                  {data.detected_brand && <span>Brand: {data.detected_brand}</span>}
                   {data.expanded_terms.length > 0 && (
                     <span className="flex flex-wrap items-center gap-2">
                       <span>Also searched:</span>
@@ -556,7 +600,7 @@ export function SearchPage() {
                 </div>
               )}
 
-              {data.results.length === 0 ? (
+              {groupedResults.length === 0 ? (
                 <p className="text-[15px] text-ink my-4">
                   No match for &ldquo;{submittedQuery}&rdquo;. Try a shorter name, a part number, or
                   add a synonym in{' '}
@@ -575,166 +619,122 @@ export function SearchPage() {
               ) : (
                 <div>
                   <p className="text-[13px] text-ink-2 mb-2">
-                    {data.results.length} {data.results.length === 1 ? 'result' : 'results'} in{' '}
+                    {groupedResults.length} {groupedResults.length === 1 ? 'result' : 'results'} in{' '}
                     {distinctCatalogsInResults}{' '}
                     {distinctCatalogsInResults === 1 ? 'catalog' : 'catalogs'}
                   </p>
 
-                  {/* Desktop table */}
-                  <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
-                      <thead>
-                        <tr className="bg-bg border-b border-line text-[13px] text-ink-2">
-                          <th className="py-2 px-3 font-semibold">Part no.</th>
-                          <th className="py-2 px-3 font-semibold">Tool</th>
-                          <th className="py-2 px-3 font-semibold">Size</th>
-                          <th className="py-2 px-3 font-semibold">Brand</th>
-                          <th className="py-2 px-3 font-semibold">Catalog</th>
-                          <th className="py-2 px-3 font-semibold">Link</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.results.map((hit) => {
-                          const primaryPart = hit.part_nos[0] ?? ''
-                          const isExpanded = expandedDescIds.has(hit.chunk_id)
-                          return (
-                            <tr
-                              key={hit.chunk_id}
-                              className="border-b border-line last:border-b-0 min-h-[44px]"
-                            >
-                              <td className="py-2.5 px-3 align-top">
-                                {primaryPart ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => copyPartNo(hit.chunk_id, primaryPart)}
-                                    title="Click to copy part number"
-                                    className="part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
-                                  >
-                                    {copiedId === hit.chunk_id ? 'Copied' : primaryPart}
-                                  </button>
-                                ) : (
-                                  <span className="text-[13px] text-ink-2">—</span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 align-top">
-                                <div className="text-[15px] text-ink font-semibold">
-                                  {hit.short_title || 'Tool entry'}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-3 mt-1 text-[13px]">
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleDescription(hit.chunk_id)}
-                                    className="bg-transparent border-0 p-0 text-ink-2 hover:text-ink underline cursor-pointer"
-                                  >
-                                    {isExpanded ? 'Hide description' : 'More description'}
-                                  </button>
-                                  {hit.matched_via && (
-                                    <span className="text-ink-2">
-                                      Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
-                                      {hit.matched_via.source}&rdquo;
-                                    </span>
-                                  )}
-                                </div>
-                                {isExpanded && (
-                                  <div className="mt-2 pt-2 border-t border-line text-[13px] text-ink-2">
-                                    {renderHighlightedSnippet(hit.snippet)}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px] font-mono text-ink">
-                                {hit.size || '—'}
-                              </td>
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px]">
-                                {hit.brand_name}
-                              </td>
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px] text-ink-2">
-                                {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
-                              </td>
-                              <td className="py-2.5 px-3 align-top whitespace-nowrap text-[13px]">
-                                <a
-                                  href={`${hit.file_url}#page=${hit.page}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-ink underline"
-                                >
-                                  Open page
-                                </a>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <div>
+                    {groupedResults.map((group) => {
+                      const isExpanded = expandedVariantGroups.has(group.key)
+                      const visibleVariants = isExpanded
+                        ? group.variants
+                        : group.variants.slice(0, 3)
+                      const hiddenCount = group.variants.length - 3
 
-                  {/* Mobile stacked rows */}
-                  <div className="sm:hidden bg-surface border border-line rounded-[4px]">
-                    {data.results.map((hit) => {
-                      const primaryPart = hit.part_nos[0] ?? ''
-                      const isExpanded = expandedDescIds.has(hit.chunk_id)
                       return (
-                        <div
-                          key={hit.chunk_id}
-                          className="p-4 border-b border-line last:border-b-0"
+                        <article
+                          key={group.key}
+                          className="py-6 border-b border-line last:border-b-0"
                         >
-                          <div className="grid grid-cols-[1.618fr_1fr] items-center gap-2 mb-1">
-                            {primaryPart ? (
-                              <button
-                                type="button"
-                                onClick={() => copyPartNo(hit.chunk_id, primaryPart)}
-                                className="part-no text-left min-h-[44px] bg-transparent border-0 p-0 text-ink cursor-pointer text-[13px] font-semibold"
-                              >
-                                {copiedId === hit.chunk_id ? 'Copied' : primaryPart}
-                              </button>
-                            ) : (
-                              <span className="text-[13px] text-ink-2">—</span>
+                          <div className="text-[13px] text-ink-2 mb-1">
+                            {formatMetaLine(
+                              group.brandName,
+                              group.catalogName,
+                              group.catalogYear,
+                              group.page,
                             )}
-                            <span className="text-right text-[13px] text-ink-2">
-                              {hit.size ? `${hit.size} · ` : ''}
-                              {hit.brand_name}
-                            </span>
                           </div>
-                          <div className="text-[15px] font-semibold text-ink mb-1 leading-[1.618]">
-                            {hit.short_title || 'Tool entry'}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleDescription(hit.chunk_id)}
-                            className="min-h-[44px] bg-transparent border-0 p-0 text-[13px] text-ink-2 underline cursor-pointer"
-                          >
-                            {isExpanded ? 'Hide description' : 'More description'}
-                          </button>
-                          {isExpanded && (
-                            <div className="text-[13px] leading-[1.618] text-ink-2 mb-2 pt-2 border-t border-line">
-                              {renderHighlightedSnippet(hit.snippet)}
-                              {hit.matched_via && (
-                                <div className="mt-1">
-                                  Matched &ldquo;{hit.matched_via.expanded}&rdquo; for &ldquo;
-                                  {hit.matched_via.source}&rdquo;
-                                </div>
+
+                          <h2 className="text-[17px] font-semibold mb-1">
+                            <a
+                              href={`${group.fileUrl}#page=${group.page}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-ink no-underline hover:underline focus-visible:underline"
+                            >
+                              {group.title}
+                            </a>
+                          </h2>
+
+                          <p className="text-[15px] text-ink-2 line-clamp-2 mb-3">
+                            {renderHighlightedSnippet(group.description)}
+                          </p>
+
+                          {group.variants.length > 0 && (
+                            <div className="mb-2">
+                              {/* Desktop variant rows */}
+                              <div className="hidden sm:block">
+                                {visibleVariants.map((v) => (
+                                  <div
+                                    key={v.id}
+                                    className={`grid grid-cols-[160px_110px_1fr] gap-3 items-baseline py-1.5 px-2 text-[13px] font-mono ${
+                                      v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => copyPartNo(v.id, v.partNo)}
+                                      title="Click to copy part number"
+                                      className="part-no text-left bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
+                                    >
+                                      {copiedId === v.id ? 'Copied' : v.partNo}
+                                    </button>
+                                    <span className="text-ink">{v.size}</span>
+                                    <span className="font-sans text-ink-2 truncate">{v.desc}</span>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Mobile variant rows */}
+                              <div className="sm:hidden">
+                                {visibleVariants.map((v) => (
+                                  <div
+                                    key={v.id}
+                                    className={`py-2 px-2 text-[13px] ${
+                                      v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 font-mono">
+                                      <button
+                                        type="button"
+                                        onClick={() => copyPartNo(v.id, v.partNo)}
+                                        className="part-no min-h-[44px] bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
+                                      >
+                                        {copiedId === v.id ? 'Copied' : v.partNo}
+                                      </button>
+                                      <span className="text-ink">{v.size}</span>
+                                    </div>
+                                    <div className="text-ink-2 truncate">{v.desc}</div>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {hiddenCount > 0 && !isExpanded && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleVariants(group.key)}
+                                  className="mt-1 min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+                                >
+                                  +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
+                                </button>
                               )}
                             </div>
                           )}
-                          <div className="flex items-center justify-between text-[13px]">
-                            <span className="text-ink-2">
-                              {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
-                            </span>
-                            <a
-                              href={`${hit.file_url}#page=${hit.page}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-ink underline min-h-[44px] inline-flex items-center"
-                            >
-                              Open page
-                            </a>
-                          </div>
-                        </div>
+
+                          {group.matchedVia && (
+                            <p className="text-[13px] text-ink-2 mt-1">
+                              Matched &ldquo;{group.matchedVia.expanded}&rdquo; for &ldquo;
+                              {group.matchedVia.source}&rdquo;
+                            </p>
+                          )}
+                        </article>
                       )
                     })}
                   </div>
 
                   {data.has_more && (
-                    <div className="mt-4">
+                    <div className="mt-6">
                       <button
                         type="button"
                         disabled={loadingMore}
@@ -764,7 +764,7 @@ export function SearchPage() {
   )
 }
 
-function PartHitsTable({
+function PartHitsBlocks({
   hits,
   copiedId,
   onCopy,
@@ -774,84 +774,34 @@ function PartHitsTable({
   onCopy: (id: string, value: string) => void
 }) {
   return (
-    <>
-      <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-line text-[13px] text-ink-2">
-              <th className="py-2 px-3 font-semibold">Part no.</th>
-              <th className="py-2 px-3 font-semibold">Context</th>
-              <th className="py-2 px-3 font-semibold">Brand</th>
-              <th className="py-2 px-3 font-semibold">Catalog</th>
-              <th className="py-2 px-3 font-semibold">Link</th>
-            </tr>
-          </thead>
-          <tbody>
-            {hits.map((hit) => (
-              <tr key={hit.part_id} className="border-b border-line last:border-b-0 min-h-[44px]">
-                <td className="py-2 px-3 align-top">
-                  <button
-                    type="button"
-                    onClick={() => onCopy(hit.part_id, hit.part_no)}
-                    title="Click to copy part number"
-                    className="part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
-                  >
-                    {copiedId === hit.part_id ? 'Copied' : hit.part_no}
-                  </button>
-                </td>
-                <td className="py-2 px-3 align-top text-[15px] text-ink">{hit.context}</td>
-                <td className="py-2 px-3 align-top whitespace-nowrap text-[13px]">
-                  {hit.brand_name}
-                </td>
-                <td className="py-2 px-3 align-top whitespace-nowrap text-[13px] text-ink-2">
-                  {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
-                </td>
-                <td className="py-2 px-3 align-top whitespace-nowrap text-[13px]">
-                  <a
-                    href={`${hit.file_url}#page=${hit.page}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-ink underline"
-                  >
-                    Open page
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="sm:hidden bg-surface border border-line rounded-[4px]">
-        {hits.map((hit) => (
-          <div key={hit.part_id} className="p-3 border-b border-line last:border-b-0">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <button
-                type="button"
-                onClick={() => onCopy(hit.part_id, hit.part_no)}
-                className="part-no min-h-[44px] bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
-              >
-                {copiedId === hit.part_id ? 'Copied' : hit.part_no}
-              </button>
-              <span className="text-[13px] text-ink-2">{hit.brand_name}</span>
-            </div>
-            <p className="text-[15px] text-ink mb-2">{hit.context}</p>
-            <div className="flex items-center justify-between text-[13px]">
-              <span className="text-ink-2">
-                {formatCatalogPage(hit.catalog_name, hit.catalog_year, hit.page)}
-              </span>
+    <div>
+      {hits.map((hit) => (
+        <article key={hit.part_id} className="py-6 border-b border-line last:border-b-0">
+          <div className="text-[13px] text-ink-2 mb-1">
+            {formatMetaLine(hit.brand_name, hit.catalog_name, hit.catalog_year, hit.page)}
+          </div>
+          <div className="flex flex-wrap items-baseline gap-3 mb-1">
+            <h3 className="text-[17px] font-semibold">
               <a
                 href={`${hit.file_url}#page=${hit.page}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-ink underline min-h-[44px] inline-flex items-center"
+                className="part-no text-ink no-underline hover:underline focus-visible:underline"
               >
-                Open page
+                {hit.part_no}
               </a>
-            </div>
+            </h3>
+            <button
+              type="button"
+              onClick={() => onCopy(hit.part_id, hit.part_no)}
+              className="min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+            >
+              {copiedId === hit.part_id ? 'Copied' : 'Copy'}
+            </button>
           </div>
-        ))}
-      </div>
-    </>
+          <p className="text-[15px] text-ink-2 line-clamp-2">{hit.context}</p>
+        </article>
+      ))}
+    </div>
   )
 }

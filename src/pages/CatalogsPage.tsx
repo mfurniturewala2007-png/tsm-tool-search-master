@@ -369,7 +369,7 @@ export function CatalogsPage() {
                         type="checkbox"
                         checked={c.is_active}
                         onChange={() => void handleToggleActive(c)}
-                        className="w-4 h-4 accent-accent cursor-pointer"
+                        className="w-4 h-4 cursor-pointer"
                       />
                       <span>{c.is_active ? 'On' : 'Off'}</span>
                     </label>

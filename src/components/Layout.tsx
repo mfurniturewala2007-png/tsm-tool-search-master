@@ -18,43 +18,28 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
 
   return (
     <div className="min-h-screen bg-bg text-ink">
-      <header className="bg-surface border-b border-line">
-        <div className="max-w-[1100px] px-4 sm:px-6 flex items-center justify-between h-14">
+      <header className="border-b border-line">
+        <div className="max-w-[960px] mx-auto px-4 flex items-center justify-between h-12">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault()
               navigate('/')
             }}
-            className="inline-flex items-center gap-2.5 text-[18px] font-semibold tracking-tight text-ink no-underline"
+            className="text-[17px] font-semibold text-ink no-underline"
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 18 18"
-              fill="none"
-              aria-hidden="true"
-              className="text-accent shrink-0"
-            >
-              <rect x="1" y="1" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.75" />
-              <rect x="10" y="1" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.75" />
-              <rect x="1" y="10" width="7" height="7" rx="1" stroke="currentColor" strokeWidth="1.75" />
-              <path d="M10.5 13.5H16.5M13.5 10.5V16.5" stroke="currentColor" strokeWidth="1.75" />
-            </svg>
-            <span>ToolFinder</span>
+            ToolFinder
           </a>
 
-          <nav className="flex items-center gap-6 h-full text-[15px]">
+          <nav className="flex items-center gap-6 text-[15px]">
             <a
               href="/"
               onClick={(e) => {
                 e.preventDefault()
                 navigate('/')
               }}
-              className={`h-full inline-flex items-center no-underline border-b-2 ${
-                !isAdmin
-                  ? 'border-accent text-ink font-semibold'
-                  : 'border-transparent text-ink-2 hover:text-ink'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center text-ink ${
+                !isAdmin ? 'underline font-semibold' : 'no-underline hover:underline text-ink-2'
               }`}
             >
               Search
@@ -65,10 +50,8 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin')
               }}
-              className={`h-full inline-flex items-center no-underline border-b-2 ${
-                isAdmin
-                  ? 'border-accent text-ink font-semibold'
-                  : 'border-transparent text-ink-2 hover:text-ink'
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center text-ink ${
+                isAdmin ? 'underline font-semibold' : 'no-underline hover:underline text-ink-2'
               }`}
             >
               Admin
@@ -77,7 +60,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="bg-transparent border-0 p-0 cursor-pointer text-[15px] text-ink-2 hover:text-ink underline"
+                className="min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 cursor-pointer text-[15px] text-ink-2 hover:text-ink no-underline hover:underline"
               >
                 Log out
               </button>
@@ -86,7 +69,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
         </div>
       </header>
 
-      <div className="max-w-[1100px] px-4 sm:px-6 py-4 sm:py-6">
+      <div className="max-w-[960px] mx-auto px-4 py-4 sm:py-6">
         {isAdmin && (
           <nav
             aria-label="Admin sections"
@@ -98,10 +81,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
                 pathname === '/admin'
-                  ? 'border-accent text-ink font-semibold'
-                  : 'border-transparent text-ink-2 hover:text-ink'
+                  ? 'underline font-semibold'
+                  : 'no-underline hover:underline text-ink-2'
               }`}
             >
               Catalogs
@@ -112,10 +95,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/brands')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
                 pathname === '/admin/brands'
-                  ? 'border-accent text-ink font-semibold'
-                  : 'border-transparent text-ink-2 hover:text-ink'
+                  ? 'underline font-semibold'
+                  : 'no-underline hover:underline text-ink-2'
               }`}
             >
               Brands
@@ -126,10 +109,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/synonyms')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 no-underline border-b-2 ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
                 pathname === '/admin/synonyms'
-                  ? 'border-accent text-ink font-semibold'
-                  : 'border-transparent text-ink-2 hover:text-ink'
+                  ? 'underline font-semibold'
+                  : 'no-underline hover:underline text-ink-2'
               }`}
             >
               Synonyms
