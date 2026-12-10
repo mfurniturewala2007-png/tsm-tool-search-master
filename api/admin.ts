@@ -81,36 +81,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       case 'list_catalogs': {
-        const [catRes, brandRes, prodRes] = await Promise.all([
+        const [catRes, brandRes] = await Promise.all([
           supabase.from('catalogs').select('*, brands(name)').order('created_at', { ascending: false }),
           supabase.from('brands').select('id, name, part_regex, created_at').order('name'),
-          supabase.from('products').select('catalog_id, image_kind, image_path'),
         ])
         if (catRes.error) throw new Error(catRes.error.message)
         if (brandRes.error) throw new Error(brandRes.error.message)
-
-        const countsByCat = new Map<string, { crop: number; page: number; none: number }>()
-        for (const p of prodRes.data ?? []) {
-          const cid = String(p.catalog_id)
-          const curr = countsByCat.get(cid) ?? { crop: 0, page: 0, none: 0 }
-          if (!p.image_path || p.image_kind === 'none') curr.none++
-          else if (p.image_kind === 'page') curr.page++
-          else curr.crop++
-          countsByCat.set(cid, curr)
-        }
-
-        const enrichedCatalogs = (catRes.data ?? []).map((c) => {
-          const counts = countsByCat.get(String(c.id)) ?? { crop: 0, page: 0, none: 0 }
-          return {
-            ...c,
-            pic_crop_count: counts.crop,
-            pic_page_count: counts.page,
-            pic_none_count: counts.none,
-          }
-        })
-
         res.status(200).json({
-          catalogs: enrichedCatalogs,
+          catalogs: catRes.data ?? [],
           brands: brandRes.data ?? [],
         })
         return
@@ -124,18 +102,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           .createSignedUploadUrl(filePath, { upsert })
         if (error || !data?.signedUrl) {
           throw new Error(error?.message ?? 'Failed to create upload URL')
-        }
-        res.status(200).json({ signedUrl: data.signedUrl })
-        return
-      }
-
-      case 'get_catalog_download_url': {
-        const filePath = String(body.file_path ?? '')
-        const { data, error } = await supabase.storage
-          .from('catalogs')
-          .createSignedUrl(filePath, 3600)
-        if (error || !data?.signedUrl) {
-          throw new Error(error?.message ?? 'Failed to create download URL')
         }
         res.status(200).json({ signedUrl: data.signedUrl })
         return
@@ -189,90 +155,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (filePath) {
           await supabase.storage.from('catalogs').remove([filePath])
         }
-        // Delete product images for this catalog from Storage
-        const { data: imgFiles } = await supabase.storage.from('product-images').list(id, { limit: 1000 })
-        if (imgFiles && imgFiles.length > 0) {
-          await supabase.storage
-            .from('product-images')
-            .remove(imgFiles.map((f) => `${id}/${f.name}`))
-        }
         const { error } = await supabase.from('catalogs').delete().eq('id', id)
-        if (error) throw new Error(error.message)
-        res.status(200).json({ ok: true })
-        return
-      }
-
-      case 'get_catalog_picture_state': {
-        const catalogId = String(body.catalog_id ?? '')
-        const { data: existing } = await supabase
-          .from('products')
-          .select('page, product_index, image_path')
-          .eq('catalog_id', catalogId)
-          .not('image_path', 'is', null)
-
-        const existingKeys = (existing ?? []).map((r) => `${r.page}:${r.product_index}`)
-        res.status(200).json({ existingKeys })
-        return
-      }
-
-      case 'create_product_image_upload_urls': {
-        const paths = Array.isArray(body.paths) ? body.paths.map(String) : []
-        const urls: Record<string, string> = {}
-        for (const p of paths) {
-          const { data, error } = await supabase.storage
-            .from('product-images')
-            .createSignedUploadUrl(p, { upsert: true })
-          if (error || !data?.signedUrl) {
-            throw new Error(error?.message ?? `Failed to create upload URL for ${p}`)
-          }
-          urls[p] = data.signedUrl
-        }
-        res.status(200).json({ urls })
-        return
-      }
-
-      case 'save_product_batch': {
-        const catalogId = String(body.catalog_id ?? '')
-        const pagesDone = Number(body.pages_done ?? 0)
-        const totalPages = Number(body.total_pages ?? 0)
-        const products = Array.isArray(body.products) ? body.products : []
-
-        if (products.length > 0) {
-          const { error: prodErr } = await supabase
-            .from('products')
-            .upsert(products, { onConflict: 'catalog_id,page,product_index' })
-          if (prodErr) throw new Error(prodErr.message)
-        }
-
-        const nextStatus = pagesDone >= totalPages ? 'ready' : 'processing'
-        const { error: catErr } = await supabase
-          .from('catalogs')
-          .update({
-            pictures_pages_done: pagesDone,
-            pictures_status: nextStatus,
-          })
-          .eq('id', catalogId)
-        if (catErr) throw new Error(catErr.message)
-
-        res.status(200).json({ ok: true, pictures_status: nextStatus })
-        return
-      }
-
-      case 'reset_catalog_pictures': {
-        const catalogId = String(body.catalog_id ?? '')
-        await supabase.from('products').delete().eq('catalog_id', catalogId)
-        const { data: imgFiles } = await supabase.storage
-          .from('product-images')
-          .list(catalogId, { limit: 1000 })
-        if (imgFiles && imgFiles.length > 0) {
-          await supabase.storage
-            .from('product-images')
-            .remove(imgFiles.map((f) => `${catalogId}/${f.name}`))
-        }
-        const { error } = await supabase
-          .from('catalogs')
-          .update({ pictures_pages_done: 0, pictures_status: 'none' })
-          .eq('id', catalogId)
         if (error) throw new Error(error.message)
         res.status(200).json({ ok: true })
         return

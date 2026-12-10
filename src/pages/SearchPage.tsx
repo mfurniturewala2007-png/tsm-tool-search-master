@@ -93,11 +93,6 @@ interface GroupedResult {
   variants: VariantItem[]
 }
 
-interface ProductImageInfo {
-  url: string
-  image_kind: 'crop' | 'page' | 'none'
-}
-
 const STORAGE_SCOPE_KEY = 'tf_last_scope'
 const STORAGE_MODE_KEY = 'tf_last_mode'
 
@@ -239,7 +234,6 @@ export function SearchPage() {
   const [data, setData] = useState<SearchResponse | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [expandedVariantGroups, setExpandedVariantGroups] = useState<Set<string>>(new Set())
-  const [productImages, setProductImages] = useState<Record<string, ProductImageInfo>>({})
 
   useEffect(() => {
     async function loadScopes() {
@@ -438,44 +432,6 @@ export function SearchPage() {
     if (!data || data.mode_ran !== 'name') return []
     return groupNameHits(data.results, submittedQuery)
   }, [data, submittedQuery])
-
-  // Fetch product pictures in ONE batch call after results appear
-  useEffect(() => {
-    if (groupedResults.length === 0) {
-      setProductImages({})
-      return
-    }
-    let active = true
-    async function loadImages() {
-      try {
-        const resp = await fetch('/api/product-images', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            items: groupedResults.map((g) => ({
-              key: g.key,
-              catalog_id: g.catalogId,
-              page: g.page,
-              part_nos: g.variants.map((v) => v.partNo),
-            })),
-          }),
-        })
-        if (!resp.ok || !active) return
-        const json = (await resp.json()) as {
-          images?: Record<string, ProductImageInfo>
-        }
-        if (active && json.images) {
-          setProductImages(json.images)
-        }
-      } catch {
-        // Non-blocking: text results remain visible
-      }
-    }
-    void loadImages()
-    return () => {
-      active = false
-    }
-  }, [groupedResults])
 
   const hasSearched = Boolean(searching || error || data)
   const distinctCatalogsInResults = data
@@ -747,128 +703,98 @@ export function SearchPage() {
                         ? group.variants
                         : group.variants.slice(0, 3)
                       const hiddenCount = group.variants.length - 3
-                      const imgInfo = productImages[group.key]
-                      const hasImg = Boolean(imgInfo?.url && imgInfo.image_kind !== 'none')
 
                       return (
                         <article
                           key={group.key}
                           className="bg-surface border border-line rounded-[4px] p-4 sm:p-5"
                         >
-                          <div className="flex items-start gap-4">
-                            <div className="shrink-0">
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                              <span className="font-mono text-[12px] text-ink-2">
+                                {formatMetaLine(
+                                  group.brandName,
+                                  group.catalogName,
+                                  group.catalogYear,
+                                  group.page,
+                                )}
+                              </span>
                               <a
                                 href={`${group.fileUrl}#page=${group.page}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label={`Open ${group.title} PDF page ${group.page}`}
-                                className={`block w-[72px] h-[72px] sm:w-[96px] sm:h-[96px] border border-line rounded-[4px] overflow-hidden ${
-                                  hasImg ? 'bg-[#FFFFFF] p-1' : 'bg-bg'
-                                }`}
+                                className="text-[12px] font-mono text-ink-2 hover:text-ink border border-line bg-bg px-2 py-0.5 rounded-[4px] no-underline"
                               >
-                                {hasImg && (
-                                  <img
-                                    src={imgInfo.url}
-                                    alt={group.title}
-                                    width={96}
-                                    height={96}
-                                    loading="lazy"
-                                    className="w-full h-full object-contain"
-                                  />
-                                )}
+                                Open p. {group.page}
                               </a>
-                              {hasImg && imgInfo.image_kind === 'page' && (
-                                <p className="text-[12px] text-ink-2 mt-1">Page preview</p>
-                              )}
                             </div>
 
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                                <span className="font-mono text-[12px] text-ink-2">
-                                  {formatMetaLine(
-                                    group.brandName,
-                                    group.catalogName,
-                                    group.catalogYear,
-                                    group.page,
-                                  )}
-                                </span>
-                                <a
-                                  href={`${group.fileUrl}#page=${group.page}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-[12px] font-mono text-ink-2 hover:text-ink border border-line bg-bg px-2 py-0.5 rounded-[4px] no-underline"
-                                >
-                                  Open p. {group.page}
-                                </a>
-                              </div>
+                            <h2 className="text-[17px] font-semibold mb-1">
+                              <a
+                                href={`${group.fileUrl}#page=${group.page}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-ink no-underline hover:underline focus-visible:underline"
+                              >
+                                {group.title}
+                              </a>
+                            </h2>
 
-                              <h2 className="text-[17px] font-semibold mb-1">
-                                <a
-                                  href={`${group.fileUrl}#page=${group.page}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-ink no-underline hover:underline focus-visible:underline"
-                                >
-                                  {group.title}
-                                </a>
-                              </h2>
+                            <p className="text-[14px] text-ink-2 line-clamp-2 mb-3">
+                              {renderHighlightedSnippet(group.description)}
+                            </p>
 
-                              <p className="text-[14px] text-ink-2 line-clamp-2 mb-3">
-                                {renderHighlightedSnippet(group.description)}
-                              </p>
-
-                              {group.variants.length > 0 && (
-                                <div className="hidden sm:block mb-2 border border-line rounded-[4px] bg-bg overflow-hidden">
-                                  <div className="grid grid-cols-[150px_95px_130px_1fr] gap-3 px-2.5 py-1 border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
-                                    <span>Part No.</span>
-                                    <span>Size</span>
-                                    <span>Price</span>
-                                    <span>Item</span>
-                                  </div>
-                                  {visibleVariants.map((v) => {
-                                    const priceStr = formatPriceLabel(v.price)
-                                    return (
-                                      <div
-                                        key={v.id}
-                                        className={`grid grid-cols-[150px_95px_130px_1fr] gap-3 items-baseline py-1.5 px-2.5 text-[13px] font-mono border-b border-line last:border-b-0 ${
-                                          v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
-                                        }`}
-                                      >
-                                        <button
-                                          type="button"
-                                          onClick={() => copyPartNo(v.id, v.partNo)}
-                                          title="Click to copy part number"
-                                          className="part-no text-left bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
-                                        >
-                                          {copiedId === v.id ? 'Copied' : v.partNo}
-                                        </button>
-                                        <span className="text-ink">{v.size}</span>
-                                        <span className="text-ok font-semibold truncate">
-                                          {priceStr || '—'}
-                                        </span>
-                                        <span className="font-sans text-ink-2 truncate">{v.desc}</span>
-                                      </div>
-                                    )
-                                  })}
+                            {group.variants.length > 0 && (
+                              <div className="hidden sm:block mb-2 border border-line rounded-[4px] bg-bg overflow-hidden">
+                                <div className="grid grid-cols-[150px_95px_130px_1fr] gap-3 px-2.5 py-1 border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
+                                  <span>Part No.</span>
+                                  <span>Size</span>
+                                  <span>Price</span>
+                                  <span>Item</span>
                                 </div>
-                              )}
-                              {group.variants.length > 0 && hiddenCount > 0 && !isExpanded && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleVariants(group.key)}
-                                  className="hidden sm:inline-block mt-1 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
-                                >
-                                  +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
-                                </button>
-                              )}
+                                {visibleVariants.map((v) => {
+                                  const priceStr = formatPriceLabel(v.price)
+                                  return (
+                                    <div
+                                      key={v.id}
+                                      className={`grid grid-cols-[150px_95px_130px_1fr] gap-3 items-baseline py-1.5 px-2.5 text-[13px] font-mono border-b border-line last:border-b-0 ${
+                                        v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => copyPartNo(v.id, v.partNo)}
+                                        title="Click to copy part number"
+                                        className="part-no text-left bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
+                                      >
+                                        {copiedId === v.id ? 'Copied' : v.partNo}
+                                      </button>
+                                      <span className="text-ink">{v.size}</span>
+                                      <span className="text-ok font-semibold truncate">
+                                        {priceStr || '—'}
+                                      </span>
+                                      <span className="font-sans text-ink-2 truncate">{v.desc}</span>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                            {group.variants.length > 0 && hiddenCount > 0 && !isExpanded && (
+                              <button
+                                type="button"
+                                onClick={() => toggleVariants(group.key)}
+                                className="hidden sm:inline-block mt-1 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+                              >
+                                +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
+                              </button>
+                            )}
 
-                              {group.matchedVia && (
-                                <p className="text-[13px] text-ink-2 mt-1 hidden sm:block">
-                                  Matched &ldquo;{group.matchedVia.expanded}&rdquo; for &ldquo;
-                                  {group.matchedVia.source}&rdquo;
-                                </p>
-                              )}
-                            </div>
+                            {group.matchedVia && (
+                              <p className="text-[13px] text-ink-2 mt-1 hidden sm:block">
+                                Matched &ldquo;{group.matchedVia.expanded}&rdquo; for &ldquo;
+                                {group.matchedVia.source}&rdquo;
+                              </p>
+                            )}
                           </div>
 
                           {/* Mobile full-width variants below picture + title */}
