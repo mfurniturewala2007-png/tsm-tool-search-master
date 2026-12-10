@@ -17,29 +17,49 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-ink">
-      <header className="border-b border-line">
-        <div className="max-w-[960px] mx-auto px-4 flex items-center justify-between h-12">
+    <div className="min-h-screen text-ink">
+      <header className="bg-surface border-b border-line">
+        <div className="max-w-[960px] mx-auto px-4 flex items-center justify-between h-14">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault()
               navigate('/')
             }}
-            className="text-[17px] font-semibold text-ink no-underline"
+            className="inline-flex items-center gap-2.5 text-[17px] font-semibold text-ink no-underline"
           >
-            ToolFinder
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              aria-hidden="true"
+              className="text-accent shrink-0"
+            >
+              <polygon
+                points="10,1.5 17.5,5.75 17.5,14.25 10,18.5 2.5,14.25 2.5,5.75"
+                stroke="currentColor"
+                strokeWidth="1.75"
+              />
+              <circle cx="10" cy="10" r="3" stroke="currentColor" strokeWidth="1.75" />
+            </svg>
+            <span>ToolFinder</span>
+            <span className="hidden sm:inline-block font-mono text-[11px] uppercase tracking-wider text-ink-2 border border-line bg-bg px-1.5 py-0.5 rounded-[4px]">
+              Catalog &amp; Price Desk
+            </span>
           </a>
 
-          <nav className="flex items-center gap-6 text-[15px]">
+          <nav className="flex items-center gap-2 text-[14px]">
             <a
               href="/"
               onClick={(e) => {
                 e.preventDefault()
                 navigate('/')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center text-ink ${
-                !isAdmin ? 'underline font-semibold' : 'no-underline hover:underline text-ink-2'
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
+                !isAdmin
+                  ? 'bg-bg border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Search
@@ -50,8 +70,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center text-ink ${
-                isAdmin ? 'underline font-semibold' : 'no-underline hover:underline text-ink-2'
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
+                isAdmin
+                  ? 'bg-bg border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Admin
@@ -60,7 +82,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 cursor-pointer text-[15px] text-ink-2 hover:text-ink no-underline hover:underline"
+                className="min-h-[44px] sm:min-h-0 px-2 py-1.5 bg-transparent border-0 cursor-pointer text-[14px] text-ink-2 hover:text-ink underline"
               >
                 Log out
               </button>
@@ -69,11 +91,11 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
         </div>
       </header>
 
-      <div className="max-w-[960px] mx-auto px-4 py-4 sm:py-6">
+      <div className="max-w-[960px] mx-auto px-4 py-5 sm:py-7">
         {isAdmin && (
           <nav
             aria-label="Admin sections"
-            className="flex items-center gap-6 border-b border-line mb-6 text-[15px]"
+            className="flex flex-wrap items-center gap-2 border-b border-line pb-3 mb-6 text-[14px]"
           >
             <a
               href="/admin"
@@ -81,10 +103,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
                 pathname === '/admin'
-                  ? 'underline font-semibold'
-                  : 'no-underline hover:underline text-ink-2'
+                  ? 'bg-surface border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Catalogs
@@ -95,10 +117,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/brands')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
                 pathname === '/admin/brands'
-                  ? 'underline font-semibold'
-                  : 'no-underline hover:underline text-ink-2'
+                  ? 'bg-surface border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Brands
@@ -109,10 +131,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/synonyms')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
                 pathname === '/admin/synonyms'
-                  ? 'underline font-semibold'
-                  : 'no-underline hover:underline text-ink-2'
+                  ? 'bg-surface border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Synonyms
@@ -123,10 +145,10 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
                 e.preventDefault()
                 navigate('/admin/prices')
               }}
-              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
+              className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-[4px] inline-flex items-center no-underline border ${
                 pathname === '/admin/prices'
-                  ? 'underline font-semibold'
-                  : 'no-underline hover:underline text-ink-2'
+                  ? 'bg-surface border-line text-ink font-semibold'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               Prices

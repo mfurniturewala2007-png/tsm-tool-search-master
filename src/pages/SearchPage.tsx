@@ -486,14 +486,12 @@ export function SearchPage() {
     : 0
 
   return (
-    <section className={hasSearched ? 'max-w-[760px]' : 'max-w-[760px] pt-[16vh] sm:pt-[18vh]'}>
+    <section className={hasSearched ? 'max-w-[820px]' : 'max-w-[760px] pt-[14vh] sm:pt-[18vh]'}>
       <form
         onSubmit={handleSubmit}
-        className={
-          hasSearched
-            ? 'sticky top-0 z-10 bg-bg py-2 -mx-4 px-4 sm:static sm:mx-0 sm:px-0 sm:py-0 mb-6'
-            : 'mb-6'
-        }
+        className={`bg-surface border border-line border-t-2 border-t-accent rounded-[4px] p-4 sm:p-5 mb-6 ${
+          hasSearched ? 'sticky top-2 z-10 sm:static' : ''
+        }`}
       >
         <label htmlFor="search-query" className="sr-only">
           Tool name or part number
@@ -742,7 +740,7 @@ export function SearchPage() {
                     {distinctCatalogsInResults === 1 ? 'catalog' : 'catalogs'}
                   </p>
 
-                  <div>
+                  <div className="space-y-4">
                     {groupedResults.map((group) => {
                       const isExpanded = expandedVariantGroups.has(group.key)
                       const visibleVariants = isExpanded
@@ -755,7 +753,7 @@ export function SearchPage() {
                       return (
                         <article
                           key={group.key}
-                          className="py-6 border-b border-line last:border-b-0"
+                          className="bg-surface border border-line rounded-[4px] p-4 sm:p-5"
                         >
                           <div className="flex items-start gap-4">
                             <div className="shrink-0">
@@ -765,7 +763,7 @@ export function SearchPage() {
                                 rel="noopener noreferrer"
                                 aria-label={`Open ${group.title} PDF page ${group.page}`}
                                 className={`block w-[72px] h-[72px] sm:w-[96px] sm:h-[96px] border border-line rounded-[4px] overflow-hidden ${
-                                  hasImg ? 'bg-[#FFFFFF] p-1' : 'bg-surface'
+                                  hasImg ? 'bg-[#FFFFFF] p-1' : 'bg-bg'
                                 }`}
                               >
                                 {hasImg && (
@@ -780,18 +778,28 @@ export function SearchPage() {
                                 )}
                               </a>
                               {hasImg && imgInfo.image_kind === 'page' && (
-                                <p className="text-[13px] text-ink-2 mt-1">Page preview</p>
+                                <p className="text-[12px] text-ink-2 mt-1">Page preview</p>
                               )}
                             </div>
 
                             <div className="min-w-0 flex-1">
-                              <div className="text-[13px] text-ink-2 mb-1">
-                                {formatMetaLine(
-                                  group.brandName,
-                                  group.catalogName,
-                                  group.catalogYear,
-                                  group.page,
-                                )}
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <span className="font-mono text-[12px] text-ink-2">
+                                  {formatMetaLine(
+                                    group.brandName,
+                                    group.catalogName,
+                                    group.catalogYear,
+                                    group.page,
+                                  )}
+                                </span>
+                                <a
+                                  href={`${group.fileUrl}#page=${group.page}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[12px] font-mono text-ink-2 hover:text-ink border border-line bg-bg px-2 py-0.5 rounded-[4px] no-underline"
+                                >
+                                  Open p. {group.page}
+                                </a>
                               </div>
 
                               <h2 className="text-[17px] font-semibold mb-1">
@@ -805,18 +813,24 @@ export function SearchPage() {
                                 </a>
                               </h2>
 
-                              <p className="text-[15px] text-ink-2 line-clamp-2 mb-3">
+                              <p className="text-[14px] text-ink-2 line-clamp-2 mb-3">
                                 {renderHighlightedSnippet(group.description)}
                               </p>
 
                               {group.variants.length > 0 && (
-                                <div className="hidden sm:block mb-2">
+                                <div className="hidden sm:block mb-2 border border-line rounded-[4px] bg-bg overflow-hidden">
+                                  <div className="grid grid-cols-[150px_95px_130px_1fr] gap-3 px-2.5 py-1 border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
+                                    <span>Part No.</span>
+                                    <span>Size</span>
+                                    <span>Price</span>
+                                    <span>Item</span>
+                                  </div>
                                   {visibleVariants.map((v) => {
                                     const priceStr = formatPriceLabel(v.price)
                                     return (
                                       <div
                                         key={v.id}
-                                        className={`grid grid-cols-[150px_95px_130px_1fr] gap-3 items-baseline py-1.5 px-2 text-[13px] font-mono ${
+                                        className={`grid grid-cols-[150px_95px_130px_1fr] gap-3 items-baseline py-1.5 px-2.5 text-[13px] font-mono border-b border-line last:border-b-0 ${
                                           v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
                                         }`}
                                       >
@@ -836,16 +850,16 @@ export function SearchPage() {
                                       </div>
                                     )
                                   })}
-                                  {hiddenCount > 0 && !isExpanded && (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleVariants(group.key)}
-                                      className="mt-1 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
-                                    >
-                                      +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
-                                    </button>
-                                  )}
                                 </div>
+                              )}
+                              {group.variants.length > 0 && hiddenCount > 0 && !isExpanded && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleVariants(group.key)}
+                                  className="hidden sm:inline-block mt-1 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+                                >
+                                  +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
+                                </button>
                               )}
 
                               {group.matchedVia && (
