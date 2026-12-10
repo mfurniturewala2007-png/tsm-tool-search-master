@@ -11,6 +11,22 @@ interface ScopeOption {
   brandName: string
 }
 
+interface PriceInfo {
+  mrp: number | null
+  discount_pct: number | null
+  dealer_price: number | null
+  currency: string
+  source_file: string | null
+}
+
+interface PriceListHit extends PriceInfo {
+  part_no: string
+  part_no_norm: string
+  brand_id: string
+  brand_name: string
+  description: string | null
+}
+
 interface PartHit {
   part_id: string
   part_no: string
@@ -22,6 +38,7 @@ interface PartHit {
   catalog_year: number | null
   brand_id: string
   brand_name: string
+  price?: PriceInfo | null
   file_url: string
 }
 
@@ -34,6 +51,7 @@ interface NameHit {
   brand_name: string
   page: number
   part_nos: string[]
+  prices_by_part?: Record<string, PriceInfo>
   short_title?: string
   size?: string
   snippet: string
@@ -46,6 +64,7 @@ interface SearchResponse {
   detected_brand?: string | null
   expanded_terms: string[]
   exact_hits: PartHit[]
+  price_hits?: PriceListHit[]
   similar_hits: PartHit[]
   results: NameHit[]
   has_more: boolean
@@ -56,6 +75,7 @@ interface VariantItem {
   partNo: string
   size: string
   desc: string
+  price?: PriceInfo | null
   matched: boolean
 }
 
@@ -71,6 +91,11 @@ interface GroupedResult {
   fileUrl: string
   matchedVia: { source: string; expanded: string } | null
   variants: VariantItem[]
+}
+
+interface ProductImageInfo {
+  url: string
+  image_kind: 'crop' | 'page' | 'none'
 }
 
 const STORAGE_SCOPE_KEY = 'tf_last_scope'
@@ -94,6 +119,29 @@ function renderHighlightedSnippet(snippet: string) {
 function formatMetaLine(brand: string, catalog: string, year: number | null, page: number): string {
   const catLabel = year ? `${catalog} ${year}` : catalog
   return `${brand} · ${catLabel} · p. ${page}`
+}
+
+function formatPriceLabel(price: PriceInfo | null | undefined): string {
+  if (!price) return ''
+  const fmt = (n: number | null) => {
+    if (n === null) return null
+    try {
+      return new Intl.NumberFormat('en-IN', {
+        style: 'currency',
+        currency: price.currency || 'INR',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(n)
+    } catch {
+      return `${price.currency || 'INR'} ${n.toFixed(2)}`
+    }
+  }
+  const finalStr = fmt(price.dealer_price)
+  const mrpStr = fmt(price.mrp)
+  if (finalStr && mrpStr && price.dealer_price !== price.mrp) {
+    return `${finalStr} (MRP ${mrpStr})`
+  }
+  return finalStr || mrpStr || ''
 }
 
 function groupNameHits(hits: NameHit[], query: string): GroupedResult[] {
@@ -123,6 +171,7 @@ function groupNameHits(hits: NameHit[], query: string): GroupedResult[] {
               partNo: p,
               size: hit.size || '—',
               desc: title,
+              price: hit.prices_by_part?.[p] ?? null,
               matched,
             }
           })
@@ -190,6 +239,7 @@ export function SearchPage() {
   const [data, setData] = useState<SearchResponse | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [expandedVariantGroups, setExpandedVariantGroups] = useState<Set<string>>(new Set())
+  const [productImages, setProductImages] = useState<Record<string, ProductImageInfo>>({})
 
   useEffect(() => {
     async function loadScopes() {
@@ -389,6 +439,44 @@ export function SearchPage() {
     return groupNameHits(data.results, submittedQuery)
   }, [data, submittedQuery])
 
+  // Fetch product pictures in ONE batch call after results appear
+  useEffect(() => {
+    if (groupedResults.length === 0) {
+      setProductImages({})
+      return
+    }
+    let active = true
+    async function loadImages() {
+      try {
+        const resp = await fetch('/api/product-images', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: groupedResults.map((g) => ({
+              key: g.key,
+              catalog_id: g.catalogId,
+              page: g.page,
+              part_nos: g.variants.map((v) => v.partNo),
+            })),
+          }),
+        })
+        if (!resp.ok || !active) return
+        const json = (await resp.json()) as {
+          images?: Record<string, ProductImageInfo>
+        }
+        if (active && json.images) {
+          setProductImages(json.images)
+        }
+      } catch {
+        // Non-blocking: text results remain visible
+      }
+    }
+    void loadImages()
+    return () => {
+      active = false
+    }
+  }, [groupedResults])
+
   const hasSearched = Boolean(searching || error || data)
   const distinctCatalogsInResults = data
     ? new Set(data.results.map((r) => r.catalog_id)).size
@@ -555,9 +643,36 @@ export function SearchPage() {
                 </div>
               ) : (
                 <div>
-                  <p className="text-[15px] text-ink mb-6">
-                    No exact match for &ldquo;{submittedQuery}&rdquo;.
-                  </p>
+                  {(data.price_hits?.length ?? 0) > 0 ? (
+                    <div className="mb-6">
+                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">Price list match</h2>
+                      <div>
+                        {data.price_hits!.map((ph, idx) => (
+                          <article key={idx} className="py-5 border-b border-line last:border-b-0">
+                            <div className="text-[13px] text-ink-2 mb-1">
+                              {ph.brand_name}
+                              {ph.source_file ? ` · ${ph.source_file}` : ''}
+                            </div>
+                            <div className="flex flex-wrap items-baseline gap-3 mb-1">
+                              <span className="part-no text-[17px] font-semibold text-ink">
+                                {ph.part_no}
+                              </span>
+                              <span className="font-mono text-[15px] font-semibold text-ok">
+                                {formatPriceLabel(ph)}
+                              </span>
+                            </div>
+                            {ph.description && (
+                              <p className="text-[15px] text-ink-2">{ph.description}</p>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[15px] text-ink mb-6">
+                      No exact match for &ldquo;{submittedQuery}&rdquo;.
+                    </p>
+                  )}
 
                   {data.similar_hits.length > 0 && (
                     <div>
@@ -634,64 +749,120 @@ export function SearchPage() {
                         ? group.variants
                         : group.variants.slice(0, 3)
                       const hiddenCount = group.variants.length - 3
+                      const imgInfo = productImages[group.key]
+                      const hasImg = Boolean(imgInfo?.url && imgInfo.image_kind !== 'none')
 
                       return (
                         <article
                           key={group.key}
                           className="py-6 border-b border-line last:border-b-0"
                         >
-                          <div className="text-[13px] text-ink-2 mb-1">
-                            {formatMetaLine(
-                              group.brandName,
-                              group.catalogName,
-                              group.catalogYear,
-                              group.page,
-                            )}
-                          </div>
+                          <div className="flex items-start gap-4">
+                            <div className="shrink-0">
+                              <a
+                                href={`${group.fileUrl}#page=${group.page}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open ${group.title} PDF page ${group.page}`}
+                                className={`block w-[72px] h-[72px] sm:w-[96px] sm:h-[96px] border border-line rounded-[4px] overflow-hidden ${
+                                  hasImg ? 'bg-[#FFFFFF] p-1' : 'bg-surface'
+                                }`}
+                              >
+                                {hasImg && (
+                                  <img
+                                    src={imgInfo.url}
+                                    alt={group.title}
+                                    width={96}
+                                    height={96}
+                                    loading="lazy"
+                                    className="w-full h-full object-contain"
+                                  />
+                                )}
+                              </a>
+                              {hasImg && imgInfo.image_kind === 'page' && (
+                                <p className="text-[13px] text-ink-2 mt-1">Page preview</p>
+                              )}
+                            </div>
 
-                          <h2 className="text-[17px] font-semibold mb-1">
-                            <a
-                              href={`${group.fileUrl}#page=${group.page}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-ink no-underline hover:underline focus-visible:underline"
-                            >
-                              {group.title}
-                            </a>
-                          </h2>
-
-                          <p className="text-[15px] text-ink-2 line-clamp-2 mb-3">
-                            {renderHighlightedSnippet(group.description)}
-                          </p>
-
-                          {group.variants.length > 0 && (
-                            <div className="mb-2">
-                              {/* Desktop variant rows */}
-                              <div className="hidden sm:block">
-                                {visibleVariants.map((v) => (
-                                  <div
-                                    key={v.id}
-                                    className={`grid grid-cols-[160px_110px_1fr] gap-3 items-baseline py-1.5 px-2 text-[13px] font-mono ${
-                                      v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
-                                    }`}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => copyPartNo(v.id, v.partNo)}
-                                      title="Click to copy part number"
-                                      className="part-no text-left bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
-                                    >
-                                      {copiedId === v.id ? 'Copied' : v.partNo}
-                                    </button>
-                                    <span className="text-ink">{v.size}</span>
-                                    <span className="font-sans text-ink-2 truncate">{v.desc}</span>
-                                  </div>
-                                ))}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] text-ink-2 mb-1">
+                                {formatMetaLine(
+                                  group.brandName,
+                                  group.catalogName,
+                                  group.catalogYear,
+                                  group.page,
+                                )}
                               </div>
 
-                              {/* Mobile variant rows */}
-                              <div className="sm:hidden">
-                                {visibleVariants.map((v) => (
+                              <h2 className="text-[17px] font-semibold mb-1">
+                                <a
+                                  href={`${group.fileUrl}#page=${group.page}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-ink no-underline hover:underline focus-visible:underline"
+                                >
+                                  {group.title}
+                                </a>
+                              </h2>
+
+                              <p className="text-[15px] text-ink-2 line-clamp-2 mb-3">
+                                {renderHighlightedSnippet(group.description)}
+                              </p>
+
+                              {group.variants.length > 0 && (
+                                <div className="hidden sm:block mb-2">
+                                  {visibleVariants.map((v) => {
+                                    const priceStr = formatPriceLabel(v.price)
+                                    return (
+                                      <div
+                                        key={v.id}
+                                        className={`grid grid-cols-[150px_95px_130px_1fr] gap-3 items-baseline py-1.5 px-2 text-[13px] font-mono ${
+                                          v.matched ? 'bg-accent-soft border-l-2 border-accent' : ''
+                                        }`}
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={() => copyPartNo(v.id, v.partNo)}
+                                          title="Click to copy part number"
+                                          className="part-no text-left bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer"
+                                        >
+                                          {copiedId === v.id ? 'Copied' : v.partNo}
+                                        </button>
+                                        <span className="text-ink">{v.size}</span>
+                                        <span className="text-ok font-semibold truncate">
+                                          {priceStr || '—'}
+                                        </span>
+                                        <span className="font-sans text-ink-2 truncate">{v.desc}</span>
+                                      </div>
+                                    )
+                                  })}
+                                  {hiddenCount > 0 && !isExpanded && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleVariants(group.key)}
+                                      className="mt-1 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+                                    >
+                                      +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {group.matchedVia && (
+                                <p className="text-[13px] text-ink-2 mt-1 hidden sm:block">
+                                  Matched &ldquo;{group.matchedVia.expanded}&rdquo; for &ldquo;
+                                  {group.matchedVia.source}&rdquo;
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Mobile full-width variants below picture + title */}
+                          {group.variants.length > 0 && (
+                            <div className="sm:hidden mt-3">
+                              {visibleVariants.map((v) => {
+                                const priceStr = formatPriceLabel(v.price)
+                                return (
                                   <div
                                     key={v.id}
                                     className={`py-2 px-2 text-[13px] ${
@@ -706,18 +877,20 @@ export function SearchPage() {
                                       >
                                         {copiedId === v.id ? 'Copied' : v.partNo}
                                       </button>
-                                      <span className="text-ink">{v.size}</span>
+                                      <span className="text-ink">
+                                        {v.size}
+                                        {priceStr ? ` · ${priceStr}` : ''}
+                                      </span>
                                     </div>
                                     <div className="text-ink-2 truncate">{v.desc}</div>
                                   </div>
-                                ))}
-                              </div>
-
+                                )
+                              })}
                               {hiddenCount > 0 && !isExpanded && (
                                 <button
                                   type="button"
                                   onClick={() => toggleVariants(group.key)}
-                                  className="mt-1 min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
+                                  className="mt-1 min-h-[44px] bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
                                 >
                                   +{hiddenCount} more {hiddenCount === 1 ? 'size' : 'sizes'}
                                 </button>
@@ -726,7 +899,7 @@ export function SearchPage() {
                           )}
 
                           {group.matchedVia && (
-                            <p className="text-[13px] text-ink-2 mt-1">
+                            <p className="sm:hidden text-[13px] text-ink-2 mt-1">
                               Matched &ldquo;{group.matchedVia.expanded}&rdquo; for &ldquo;
                               {group.matchedVia.source}&rdquo;
                             </p>
@@ -778,33 +951,39 @@ function PartHitsBlocks({
 }) {
   return (
     <div>
-      {hits.map((hit) => (
-        <article key={hit.part_id} className="py-6 border-b border-line last:border-b-0">
-          <div className="text-[13px] text-ink-2 mb-1">
-            {formatMetaLine(hit.brand_name, hit.catalog_name, hit.catalog_year, hit.page)}
-          </div>
-          <div className="flex flex-wrap items-baseline gap-3 mb-1">
-            <h3 className="text-[17px] font-semibold">
-              <a
-                href={`${hit.file_url}#page=${hit.page}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="part-no text-ink no-underline hover:underline focus-visible:underline"
+      {hits.map((hit) => {
+        const priceStr = formatPriceLabel(hit.price)
+        return (
+          <article key={hit.part_id} className="py-6 border-b border-line last:border-b-0">
+            <div className="text-[13px] text-ink-2 mb-1">
+              {formatMetaLine(hit.brand_name, hit.catalog_name, hit.catalog_year, hit.page)}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-3 mb-1">
+              <h3 className="text-[17px] font-semibold">
+                <a
+                  href={`${hit.file_url}#page=${hit.page}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="part-no text-ink no-underline hover:underline focus-visible:underline"
+                >
+                  {hit.part_no}
+                </a>
+              </h3>
+              {priceStr && (
+                <span className="font-mono text-[15px] font-semibold text-ok">{priceStr}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => onCopy(hit.part_id, hit.part_no)}
+                className="min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
               >
-                {hit.part_no}
-              </a>
-            </h3>
-            <button
-              type="button"
-              onClick={() => onCopy(hit.part_id, hit.part_no)}
-              className="min-h-[44px] sm:min-h-0 bg-transparent border-0 p-0 text-[13px] text-ink-2 hover:text-ink underline cursor-pointer"
-            >
-              {copiedId === hit.part_id ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <p className="text-[15px] text-ink-2 line-clamp-2">{hit.context}</p>
-        </article>
-      ))}
+                {copiedId === hit.part_id ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <p className="text-[15px] text-ink-2 line-clamp-2">{hit.context}</p>
+          </article>
+        )
+      })}
     </div>
   )
 }

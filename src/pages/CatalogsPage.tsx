@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddCatalogForm } from '../components/AddCatalogForm'
 import { adminFetch, getAdminSession } from '../lib/adminAuth'
+import { generatePicturesForCatalog } from '../lib/pictureGenerator'
 import { generateSampleContactSheet, type SamplePicture } from '../lib/pictureSampler'
 import type { Brand, Catalog } from '../types/db'
 
@@ -26,6 +27,8 @@ export function CatalogsPage() {
   const [sampleModalCatalog, setSampleModalCatalog] = useState<Catalog | null>(null)
   const [sampleLoadingMsg, setSampleLoadingMsg] = useState<string | null>(null)
   const [samplePictures, setSamplePictures] = useState<SamplePicture[]>([])
+  const [picProgress, setPicProgress] = useState<Record<string, { done: number; total: number }>>({})
+  const activePicLoopsRef = useRef<Set<string>>(new Set())
 
   const replaceTargetRef = useRef<Catalog | null>(null)
   const replaceInputRef = useRef<HTMLInputElement | null>(null)
@@ -55,6 +58,11 @@ export function CatalogsPage() {
           status: row.status,
           error_message: row.error_message,
           is_active: row.is_active,
+          pictures_pages_done: row.pictures_pages_done ?? 0,
+          pictures_status: row.pictures_status ?? 'none',
+          pic_crop_count: row.pic_crop_count ?? 0,
+          pic_page_count: row.pic_page_count ?? 0,
+          pic_none_count: row.pic_none_count ?? 0,
           created_at: row.created_at,
           brand_name: brandName ?? 'Unknown',
         }
@@ -72,6 +80,36 @@ export function CatalogsPage() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  const runPictureLoop = useCallback(
+    async (c: Catalog) => {
+      if (activePicLoopsRef.current.has(c.id)) return
+      activePicLoopsRef.current.add(c.id)
+      setError(null)
+      try {
+        await generatePicturesForCatalog(
+          c.id,
+          c.file_path,
+          c.pictures_pages_done ?? 0,
+          (done, total) => {
+            setPicProgress((prev) => ({ ...prev, [c.id]: { done, total } }))
+          },
+        )
+        await loadData()
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Picture generation failed.')
+        await loadData()
+      } finally {
+        activePicLoopsRef.current.delete(c.id)
+        setPicProgress((prev) => {
+          const copy = { ...prev }
+          delete copy[c.id]
+          return copy
+        })
+      }
+    },
+    [loadData],
+  )
 
   const runBatchLoop = useCallback(
     async (catalogId: string) => {
@@ -108,6 +146,13 @@ export function CatalogsPage() {
           done = Boolean(json.done)
           await loadData()
         }
+
+        // Hook: automatically generate pictures after text indexing finishes
+        const res = await adminFetch<{ catalogs: Catalog[] }>('list_catalogs')
+        const finished = (res.catalogs ?? []).find((x) => x.id === catalogId)
+        if (finished && finished.status === 'ready') {
+          void runPictureLoop(finished)
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Indexing failed.')
         await loadData()
@@ -115,7 +160,7 @@ export function CatalogsPage() {
         activeLoopsRef.current.delete(catalogId)
       }
     },
-    [loadData],
+    [loadData, runPictureLoop],
   )
 
   function toggleSort(field: SortField) {
@@ -252,6 +297,59 @@ export function CatalogsPage() {
     }
   }
 
+  async function handleRegeneratePictures(c: Catalog) {
+    setError(null)
+    try {
+      await adminFetch('reset_catalog_pictures', { catalog_id: c.id })
+      await loadData()
+      void runPictureLoop({ ...c, pictures_pages_done: 0, pictures_status: 'none' })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset pictures.')
+    }
+  }
+
+  function renderPicturesStatus(c: Catalog) {
+    const live = picProgress[c.id]
+    if (live) {
+      return (
+        <span className="text-[13px] text-ink">
+          Pictures {live.done} / {live.total} pages
+        </span>
+      )
+    }
+
+    const done = c.pictures_pages_done ?? 0
+    const total = c.page_count ?? 0
+    const crop = c.pic_crop_count ?? 0
+    const page = c.pic_page_count ?? 0
+    const none = c.pic_none_count ?? 0
+
+    if (c.pictures_status === 'ready' || (total > 0 && done >= total)) {
+      return (
+        <div className="text-[13px]">
+          <div className="text-ink">Ready</div>
+          <div className="text-ink-2">
+            {crop} crop · {page} page · {none} none
+          </div>
+        </div>
+      )
+    }
+
+    if (done > 0 && total > 0) {
+      const pct = Math.round((done / total) * 100)
+      return (
+        <div className="text-[13px]">
+          <div className="text-warn">Partial {pct}%</div>
+          <div className="text-ink-2">
+            Pictures {done} / {total} pages
+          </div>
+        </div>
+      )
+    }
+
+    return <span className="text-[13px] text-ink-2">None</span>
+  }
+
   function renderStatus(c: Catalog) {
     if (c.status === 'ready') {
       return (
@@ -376,6 +474,7 @@ export function CatalogsPage() {
                 </th>
                 <th className="py-2 px-3 font-semibold">Pages</th>
                 <th className="py-2 px-3 font-semibold">Status</th>
+                <th className="py-2 px-3 font-semibold">Pictures</th>
                 <th className="py-2 px-3 font-semibold">In search</th>
                 <th className="py-2 px-3 font-semibold">Actions</th>
               </tr>
@@ -390,6 +489,7 @@ export function CatalogsPage() {
                     {c.page_count > 0 ? c.page_count : '—'}
                   </td>
                   <td className="py-2 px-3 align-top">{renderStatus(c)}</td>
+                  <td className="py-2 px-3 align-top">{renderPicturesStatus(c)}</td>
                   <td className="py-2 px-3 align-top">
                     <label className="inline-flex items-center gap-2 text-[13px] cursor-pointer">
                       <input
@@ -428,6 +528,35 @@ export function CatalogsPage() {
                       >
                         Test pictures
                       </button>
+                      {c.status === 'ready' && (c.pictures_pages_done ?? 0) === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void runPictureLoop(c)}
+                          className="bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                        >
+                          Generate pictures
+                        </button>
+                      )}
+                      {c.status === 'ready' &&
+                        (c.pictures_pages_done ?? 0) > 0 &&
+                        (c.pictures_pages_done ?? 0) < c.page_count && (
+                          <button
+                            type="button"
+                            onClick={() => void runPictureLoop(c)}
+                            className="bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                          >
+                            Resume pictures
+                          </button>
+                        )}
+                      {(c.pictures_pages_done ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRegeneratePictures(c)}
+                          className="bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                        >
+                          Regenerate pictures
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => triggerReplaceFile(c)}
@@ -484,7 +613,8 @@ export function CatalogsPage() {
                   </label>
                 </div>
 
-                <div className="mb-3">{renderStatus(c)}</div>
+                <div className="mb-2">{renderStatus(c)}</div>
+                <div className="mb-3">{renderPicturesStatus(c)}</div>
 
                 <div className="flex flex-wrap items-center gap-4 text-[13px]">
                   {(c.status === 'queued' || c.status === 'processing') && (
@@ -512,6 +642,35 @@ export function CatalogsPage() {
                   >
                     Test pictures
                   </button>
+                  {c.status === 'ready' && (c.pictures_pages_done ?? 0) === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void runPictureLoop(c)}
+                      className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                    >
+                      Generate pictures
+                    </button>
+                  )}
+                  {c.status === 'ready' &&
+                    (c.pictures_pages_done ?? 0) > 0 &&
+                    (c.pictures_pages_done ?? 0) < c.page_count && (
+                      <button
+                        type="button"
+                        onClick={() => void runPictureLoop(c)}
+                        className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                      >
+                        Resume pictures
+                      </button>
+                    )}
+                  {(c.pictures_pages_done ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRegeneratePictures(c)}
+                      className="min-h-[44px] bg-transparent border-0 p-0 text-ink underline cursor-pointer"
+                    >
+                      Regenerate pictures
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => triggerReplaceFile(c)}

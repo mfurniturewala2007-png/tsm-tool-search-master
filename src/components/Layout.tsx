@@ -117,6 +117,20 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
             >
               Synonyms
             </a>
+            <a
+              href="/admin/prices"
+              onClick={(e) => {
+                e.preventDefault()
+                navigate('/admin/prices')
+              }}
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center pb-2.5 text-ink ${
+                pathname === '/admin/prices'
+                  ? 'underline font-semibold'
+                  : 'no-underline hover:underline text-ink-2'
+              }`}
+            >
+              Prices
+            </a>
           </nav>
         )}
 

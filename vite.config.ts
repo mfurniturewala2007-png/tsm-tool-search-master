@@ -27,7 +27,9 @@ function localApiPlugin(): Plugin {
                   ? './api/admin-login.ts'
                   : route === '/api/admin'
                     ? './api/admin.ts'
-                    : null
+                    : route === '/api/product-images'
+                      ? './api/product-images.ts'
+                      : null
 
         if (!handlerPath) {
           res.statusCode = 404

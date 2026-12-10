@@ -5,6 +5,7 @@ import { navigate, usePathname } from './lib/router'
 import { BrandsPage } from './pages/BrandsPage'
 import { CatalogsPage } from './pages/CatalogsPage'
 import { LoginPage } from './pages/LoginPage'
+import { PricesPage } from './pages/PricesPage'
 import { SearchPage } from './pages/SearchPage'
 import { SynonymsPage } from './pages/SynonymsPage'
 
@@ -40,6 +41,8 @@ export function App() {
     content = <BrandsPage />
   } else if (pathname === '/admin/synonyms') {
     content = <SynonymsPage />
+  } else if (pathname === '/admin/prices') {
+    content = <PricesPage />
   }
 
   return <Layout isAuthenticated={authorized}>{content}</Layout>

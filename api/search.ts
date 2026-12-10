@@ -170,22 +170,65 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     if (runPartMode) {
       const partNorm = normalizePartNo(rawQuery)
-      const { data: exactRows, error: exactErr } = await supabase.rpc('search_parts_exact', {
-        p_part_norm: partNorm,
-        p_catalog_id: scopeCatalogId,
-        p_brand_id: scopeBrandId,
-      })
+      const [{ data: exactRows, error: exactErr }, { data: priceRows }] = await Promise.all([
+        supabase.rpc('search_parts_exact', {
+          p_part_norm: partNorm,
+          p_catalog_id: scopeCatalogId,
+          p_brand_id: scopeBrandId,
+        }),
+        supabase
+          .from('prices')
+          .select('part_no, part_no_norm, brand_id, mrp, discount_pct, dealer_price, currency, description, source_file, brands(name)')
+          .eq('part_no_norm', partNorm),
+      ])
 
       if (exactErr) {
         throw new Error(exactErr.message)
       }
 
-      const exactHits = await Promise.all(
-        (exactRows ?? []).map(async (row: Record<string, unknown>) => ({
-          ...row,
-          file_url: await getSignedPdfUrl(String(row.file_path ?? '')),
-        })),
+      const priceByBrand = new Map<string, Record<string, unknown>>()
+      const filteredPriceRows = (priceRows ?? []).filter(
+        (pr) => !scopeBrandId || pr.brand_id === scopeBrandId,
       )
+      for (const pr of filteredPriceRows) {
+        priceByBrand.set(String(pr.brand_id), pr as Record<string, unknown>)
+      }
+
+      const exactHits = await Promise.all(
+        (exactRows ?? []).map(async (row: Record<string, unknown>) => {
+          const pr = priceByBrand.get(String(row.brand_id ?? ''))
+          return {
+            ...row,
+            price: pr
+              ? {
+                  mrp: pr.mrp,
+                  discount_pct: pr.discount_pct,
+                  dealer_price: pr.dealer_price,
+                  currency: pr.currency,
+                  source_file: pr.source_file,
+                }
+              : null,
+            file_url: await getSignedPdfUrl(String(row.file_path ?? '')),
+          }
+        }),
+      )
+
+      const priceHits = filteredPriceRows.map((pr) => {
+        const bRel = pr.brands as unknown as { name: string } | Array<{ name: string }> | null
+        const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
+        return {
+          part_no: pr.part_no,
+          part_no_norm: pr.part_no_norm,
+          brand_id: pr.brand_id,
+          brand_name: brandName ?? 'Unknown',
+          description: pr.description,
+          mrp: pr.mrp,
+          discount_pct: pr.discount_pct,
+          dealer_price: pr.dealer_price,
+          currency: pr.currency,
+          source_file: pr.source_file,
+        }
+      })
 
       let similarHits: Array<Record<string, unknown>> = []
       if (exactHits.length === 0) {
@@ -210,6 +253,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         mode_ran: 'part',
         part_norm: partNorm,
         exact_hits: exactHits,
+        price_hits: priceHits,
         similar_hits: similarHits,
         results: [],
         expanded_terms: [],
@@ -262,6 +306,29 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const hasMore = rows.length > limit
     const pageRows = hasMore ? rows.slice(0, limit) : rows
 
+    // Batch-lookup exact prices for all part numbers in pageRows
+    const allPartNorms = Array.from(
+      new Set(
+        pageRows.flatMap((r) =>
+          (Array.isArray(r.part_nos) ? (r.part_nos as string[]) : []).map((p) =>
+            normalizePartNo(p),
+          ),
+        ),
+      ),
+    ).filter(Boolean)
+
+    const priceLookup = new Map<string, Record<string, unknown>>()
+    if (allPartNorms.length > 0) {
+      const { data: pRows } = await supabase
+        .from('prices')
+        .select('brand_id, part_no_norm, mrp, discount_pct, dealer_price, currency, source_file')
+        .in('part_no_norm', allPartNorms)
+
+      for (const pr of pRows ?? []) {
+        priceLookup.set(`${pr.brand_id}::${pr.part_no_norm}`, pr as Record<string, unknown>)
+      }
+    }
+
     const results = await Promise.all(
       pageRows.map(async (row) => {
         const rawContent = String(row.content ?? '')
@@ -274,6 +341,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ...expanded.originalTerms,
           ...expanded.expandedTerms,
         ])
+        const pricesByPart: Record<string, unknown> = {}
+        for (const p of partNos) {
+          const pr = priceLookup.get(`${row.brand_id}::${normalizePartNo(p)}`)
+          if (pr) {
+            pricesByPart[p] = {
+              mrp: pr.mrp,
+              discount_pct: pr.discount_pct,
+              dealer_price: pr.dealer_price,
+              currency: pr.currency,
+              source_file: pr.source_file,
+            }
+          }
+        }
+
         return {
           chunk_id: row.chunk_id,
           catalog_id: row.catalog_id,
@@ -283,6 +364,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           brand_name: row.brand_name,
           page: row.page,
           part_nos: partNos,
+          prices_by_part: pricesByPart,
           short_title: shortTitle,
           size,
           snippet: row.snippet || rawContent.slice(0, 260),

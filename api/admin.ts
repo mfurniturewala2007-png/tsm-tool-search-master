@@ -81,14 +81,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       case 'list_catalogs': {
-        const [catRes, brandRes] = await Promise.all([
+        const [catRes, brandRes, prodRes] = await Promise.all([
           supabase.from('catalogs').select('*, brands(name)').order('created_at', { ascending: false }),
           supabase.from('brands').select('id, name, part_regex, created_at').order('name'),
+          supabase.from('products').select('catalog_id, image_kind, image_path'),
         ])
         if (catRes.error) throw new Error(catRes.error.message)
         if (brandRes.error) throw new Error(brandRes.error.message)
+
+        const countsByCat = new Map<string, { crop: number; page: number; none: number }>()
+        for (const p of prodRes.data ?? []) {
+          const cid = String(p.catalog_id)
+          const curr = countsByCat.get(cid) ?? { crop: 0, page: 0, none: 0 }
+          if (!p.image_path || p.image_kind === 'none') curr.none++
+          else if (p.image_kind === 'page') curr.page++
+          else curr.crop++
+          countsByCat.set(cid, curr)
+        }
+
+        const enrichedCatalogs = (catRes.data ?? []).map((c) => {
+          const counts = countsByCat.get(String(c.id)) ?? { crop: 0, page: 0, none: 0 }
+          return {
+            ...c,
+            pic_crop_count: counts.crop,
+            pic_page_count: counts.page,
+            pic_none_count: counts.none,
+          }
+        })
+
         res.status(200).json({
-          catalogs: catRes.data ?? [],
+          catalogs: enrichedCatalogs,
           brands: brandRes.data ?? [],
         })
         return
@@ -167,7 +189,205 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (filePath) {
           await supabase.storage.from('catalogs').remove([filePath])
         }
+        // Delete product images for this catalog from Storage
+        const { data: imgFiles } = await supabase.storage.from('product-images').list(id, { limit: 1000 })
+        if (imgFiles && imgFiles.length > 0) {
+          await supabase.storage
+            .from('product-images')
+            .remove(imgFiles.map((f) => `${id}/${f.name}`))
+        }
         const { error } = await supabase.from('catalogs').delete().eq('id', id)
+        if (error) throw new Error(error.message)
+        res.status(200).json({ ok: true })
+        return
+      }
+
+      case 'get_catalog_picture_state': {
+        const catalogId = String(body.catalog_id ?? '')
+        const { data: existing } = await supabase
+          .from('products')
+          .select('page, product_index, image_path')
+          .eq('catalog_id', catalogId)
+          .not('image_path', 'is', null)
+
+        const existingKeys = (existing ?? []).map((r) => `${r.page}:${r.product_index}`)
+        res.status(200).json({ existingKeys })
+        return
+      }
+
+      case 'create_product_image_upload_urls': {
+        const paths = Array.isArray(body.paths) ? body.paths.map(String) : []
+        const urls: Record<string, string> = {}
+        for (const p of paths) {
+          const { data, error } = await supabase.storage
+            .from('product-images')
+            .createSignedUploadUrl(p, { upsert: true })
+          if (error || !data?.signedUrl) {
+            throw new Error(error?.message ?? `Failed to create upload URL for ${p}`)
+          }
+          urls[p] = data.signedUrl
+        }
+        res.status(200).json({ urls })
+        return
+      }
+
+      case 'save_product_batch': {
+        const catalogId = String(body.catalog_id ?? '')
+        const pagesDone = Number(body.pages_done ?? 0)
+        const totalPages = Number(body.total_pages ?? 0)
+        const products = Array.isArray(body.products) ? body.products : []
+
+        if (products.length > 0) {
+          const { error: prodErr } = await supabase
+            .from('products')
+            .upsert(products, { onConflict: 'catalog_id,page,product_index' })
+          if (prodErr) throw new Error(prodErr.message)
+        }
+
+        const nextStatus = pagesDone >= totalPages ? 'ready' : 'processing'
+        const { error: catErr } = await supabase
+          .from('catalogs')
+          .update({
+            pictures_pages_done: pagesDone,
+            pictures_status: nextStatus,
+          })
+          .eq('id', catalogId)
+        if (catErr) throw new Error(catErr.message)
+
+        res.status(200).json({ ok: true, pictures_status: nextStatus })
+        return
+      }
+
+      case 'reset_catalog_pictures': {
+        const catalogId = String(body.catalog_id ?? '')
+        await supabase.from('products').delete().eq('catalog_id', catalogId)
+        const { data: imgFiles } = await supabase.storage
+          .from('product-images')
+          .list(catalogId, { limit: 1000 })
+        if (imgFiles && imgFiles.length > 0) {
+          await supabase.storage
+            .from('product-images')
+            .remove(imgFiles.map((f) => `${catalogId}/${f.name}`))
+        }
+        const { error } = await supabase
+          .from('catalogs')
+          .update({ pictures_pages_done: 0, pictures_status: 'none' })
+          .eq('id', catalogId)
+        if (error) throw new Error(error.message)
+        res.status(200).json({ ok: true })
+        return
+      }
+
+      case 'list_price_lists': {
+        const [listRes, brandRes] = await Promise.all([
+          supabase
+            .from('price_lists')
+            .select('id, brand_id, name, file_type, row_count, created_at, brands(name)')
+            .order('created_at', { ascending: false }),
+          supabase.from('brands').select('id, name').order('name', { ascending: true }),
+        ])
+        if (listRes.error) throw new Error(listRes.error.message)
+        if (brandRes.error) throw new Error(brandRes.error.message)
+        res.status(200).json({
+          price_lists: listRes.data ?? [],
+          brands: brandRes.data ?? [],
+        })
+        return
+      }
+
+      case 'import_price_list': {
+        const brandId = String(body.brand_id ?? '')
+        const name = String(body.name ?? '').trim()
+        const fileType = String(body.file_type ?? 'excel')
+        const currency = String(body.currency ?? 'INR')
+        const rawRows = Array.isArray(body.rows)
+          ? (body.rows as Array<{
+              part_no: string
+              description?: string | null
+              mrp?: number | null
+              discount_pct?: number | null
+              dealer_price?: number | null
+            }>)
+          : []
+
+        if (!brandId || !name || rawRows.length === 0) {
+          throw new Error('Brand, price list name, and at least one price row are required.')
+        }
+
+        const deduped = new Map<
+          string,
+          {
+            brand_id: string
+            part_no: string
+            part_no_norm: string
+            description: string | null
+            mrp: number | null
+            discount_pct: number | null
+            dealer_price: number | null
+            currency: string
+            source_file: string
+          }
+        >()
+
+        for (const r of rawRows) {
+          const partNo = String(r.part_no ?? '').trim()
+          const norm = partNo.toUpperCase().replace(/[\s\-._]+/g, '')
+          if (!partNo || norm.length < 2) continue
+          deduped.set(norm, {
+            brand_id: brandId,
+            part_no: partNo,
+            part_no_norm: norm,
+            description: r.description ? String(r.description).trim() : null,
+            mrp: typeof r.mrp === 'number' ? r.mrp : null,
+            discount_pct: typeof r.discount_pct === 'number' ? r.discount_pct : null,
+            dealer_price: typeof r.dealer_price === 'number' ? r.dealer_price : null,
+            currency,
+            source_file: name,
+          })
+        }
+
+        const finalRows = Array.from(deduped.values())
+        if (finalRows.length === 0) {
+          throw new Error('No valid part numbers with prices found.')
+        }
+
+        const { data: listRow, error: listErr } = await supabase
+          .from('price_lists')
+          .insert({
+            brand_id: brandId,
+            name,
+            file_type: fileType,
+            row_count: finalRows.length,
+          })
+          .select('id')
+          .single()
+
+        if (listErr || !listRow) {
+          throw new Error(listErr?.message ?? 'Failed to create price list record')
+        }
+
+        const rowsWithListId = finalRows.map((r) => ({
+          ...r,
+          price_list_id: listRow.id,
+          updated_at: new Date().toISOString(),
+        }))
+
+        const chunkSize = 500
+        for (let i = 0; i < rowsWithListId.length; i += chunkSize) {
+          const slice = rowsWithListId.slice(i, i + chunkSize)
+          const { error: upsertErr } = await supabase
+            .from('prices')
+            .upsert(slice, { onConflict: 'brand_id,part_no_norm' })
+          if (upsertErr) throw new Error(upsertErr.message)
+        }
+
+        res.status(200).json({ ok: true, imported: rowsWithListId.length })
+        return
+      }
+
+      case 'delete_price_list': {
+        const id = String(body.id ?? '')
+        const { error } = await supabase.from('price_lists').delete().eq('id', id)
         if (error) throw new Error(error.message)
         res.status(200).json({ ok: true })
         return
