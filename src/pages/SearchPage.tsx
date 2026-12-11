@@ -117,23 +117,24 @@ function formatMetaLine(brand: string, catalog: string, year: number | null, pag
   return `${brand} · ${catLabel} · p. ${page}`
 }
 
+function formatSingleMoney(n: number | null | undefined, currency = 'INR'): string {
+  if (n === null || n === undefined) return '—'
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: currency || 'INR',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(n)
+  } catch {
+    return `${currency || 'INR'} ${n.toFixed(2)}`
+  }
+}
+
 function formatPriceLabel(price: PriceInfo | null | undefined): string {
   if (!price) return ''
-  const fmt = (n: number | null) => {
-    if (n === null) return null
-    try {
-      return new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: price.currency || 'INR',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(n)
-    } catch {
-      return `${price.currency || 'INR'} ${n.toFixed(2)}`
-    }
-  }
-  const finalStr = fmt(price.dealer_price)
-  const mrpStr = fmt(price.mrp)
+  const finalStr = price.dealer_price !== null ? formatSingleMoney(price.dealer_price, price.currency) : null
+  const mrpStr = price.mrp !== null ? formatSingleMoney(price.mrp, price.currency) : null
   if (finalStr && mrpStr && price.dealer_price !== price.mrp) {
     return `${finalStr} (MRP ${mrpStr})`
   }
@@ -600,28 +601,14 @@ export function SearchPage() {
                 <div>
                   {(data.price_hits?.length ?? 0) > 0 ? (
                     <div className="mb-6">
-                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">Price list match</h2>
-                      <div>
-                        {data.price_hits!.map((ph, idx) => (
-                          <article key={idx} className="py-5 border-b border-line last:border-b-0">
-                            <div className="text-[13px] text-ink-2 mb-1">
-                              {ph.brand_name}
-                              {ph.source_file ? ` · ${ph.source_file}` : ''}
-                            </div>
-                            <div className="flex flex-wrap items-baseline gap-3 mb-1">
-                              <span className="part-no text-[17px] font-semibold text-ink">
-                                {ph.part_no}
-                              </span>
-                              <span className="font-mono text-[15px] font-semibold text-ok">
-                                {formatPriceLabel(ph)}
-                              </span>
-                            </div>
-                            {ph.description && (
-                              <p className="text-[15px] text-ink-2">{ph.description}</p>
-                            )}
-                          </article>
-                        ))}
-                      </div>
+                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
+                        Price list match ({data.price_hits!.length})
+                      </h2>
+                      <PriceListTable
+                        rows={data.price_hits!}
+                        copiedId={copiedId}
+                        onCopy={copyPartNo}
+                      />
                     </div>
                   ) : (
                     <p className="text-[15px] text-ink mb-6">
@@ -632,29 +619,13 @@ export function SearchPage() {
                   {(data.price_similar_hits?.length ?? 0) > 0 && (
                     <div className="mb-6">
                       <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
-                        Matching part numbers in price lists
+                        Matching part numbers in price lists ({data.price_similar_hits!.length})
                       </h2>
-                      <div className="bg-surface border border-line rounded-[4px] overflow-hidden">
-                        {data.price_similar_hits!.map((ph, idx) => (
-                          <div
-                            key={idx}
-                            className="p-3 border-b border-line last:border-b-0 flex flex-wrap items-baseline justify-between gap-2"
-                          >
-                            <div>
-                              <span className="part-no font-semibold text-ink mr-3">
-                                {ph.part_no}
-                              </span>
-                              <span className="text-[13px] text-ink-2">
-                                {ph.brand_name}
-                                {ph.description ? ` · ${ph.description}` : ''}
-                              </span>
-                            </div>
-                            <span className="font-mono text-[14px] font-semibold text-ok">
-                              {formatPriceLabel(ph)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                      <PriceListTable
+                        rows={data.price_similar_hits!}
+                        copiedId={copiedId}
+                        onCopy={copyPartNo}
+                      />
                     </div>
                   )}
 
@@ -725,28 +696,11 @@ export function SearchPage() {
                       <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
                         Price list matches ({data.price_hits!.length})
                       </h2>
-                      <div className="bg-surface border border-line rounded-[4px] overflow-hidden">
-                        {data.price_hits!.map((ph, idx) => (
-                          <div
-                            key={idx}
-                            className="p-3 border-b border-line last:border-b-0 flex flex-wrap items-baseline justify-between gap-2"
-                          >
-                            <div>
-                              <span className="part-no font-semibold text-ink mr-3">
-                                {ph.part_no}
-                              </span>
-                              <span className="text-[13px] text-ink-2">
-                                {ph.brand_name}
-                                {ph.description ? ` · ${ph.description}` : ''}
-                                {ph.source_file ? ` · ${ph.source_file}` : ''}
-                              </span>
-                            </div>
-                            <span className="font-mono text-[14px] font-semibold text-ok">
-                              {formatPriceLabel(ph)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                      <PriceListTable
+                        rows={data.price_hits!}
+                        copiedId={copiedId}
+                        onCopy={copyPartNo}
+                      />
                     </div>
                   )}
 
@@ -939,6 +893,105 @@ export function SearchPage() {
         </div>
       )}
     </section>
+  )
+}
+
+function PriceListTable({
+  rows,
+  copiedId,
+  onCopy,
+}: {
+  rows: PriceListHit[]
+  copiedId: string | null
+  onCopy: (id: string, value: string) => void
+}) {
+  return (
+    <>
+      <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="bg-bg border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
+              <th className="py-2 px-3 font-semibold">Part No.</th>
+              <th className="py-2 px-3 font-semibold">Brand</th>
+              <th className="py-2 px-3 font-semibold">Description</th>
+              <th className="py-2 px-3 font-semibold text-right">MRP</th>
+              <th className="py-2 px-3 font-semibold text-right">Disc %</th>
+              <th className="py-2 px-3 font-semibold text-right">Final Price</th>
+              <th className="py-2 px-3 font-semibold">Price List</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((ph, idx) => {
+              const rowKey = `pl-${ph.brand_id}-${ph.part_no_norm}-${idx}`
+              return (
+                <tr key={rowKey} className="border-b border-line last:border-b-0 min-h-[44px]">
+                  <td className="py-2.5 px-3 align-top">
+                    <button
+                      type="button"
+                      onClick={() => onCopy(rowKey, ph.part_no)}
+                      title="Click to copy part number"
+                      className="part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
+                    >
+                      {copiedId === rowKey ? 'Copied' : ph.part_no}
+                    </button>
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-[13px] whitespace-nowrap">
+                    {ph.brand_name}
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-[14px] text-ink">
+                    {ph.description || '—'}
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-right font-mono text-[13px] text-ink-2 whitespace-nowrap">
+                    {formatSingleMoney(ph.mrp, ph.currency)}
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-right font-mono text-[13px] text-ink-2 whitespace-nowrap">
+                    {ph.discount_pct !== null ? `${ph.discount_pct}%` : '—'}
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-right font-mono text-[13px] font-semibold text-ok whitespace-nowrap">
+                    {formatSingleMoney(ph.dealer_price, ph.currency)}
+                  </td>
+                  <td className="py-2.5 px-3 align-top text-[12px] text-ink-2 max-w-[180px] truncate">
+                    {ph.source_file || '—'}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="sm:hidden bg-surface border border-line rounded-[4px]">
+        {rows.map((ph, idx) => {
+          const rowKey = `plm-${ph.brand_id}-${ph.part_no_norm}-${idx}`
+          return (
+            <div key={rowKey} className="p-3 border-b border-line last:border-b-0">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <button
+                  type="button"
+                  onClick={() => onCopy(rowKey, ph.part_no)}
+                  className="part-no min-h-[44px] bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
+                >
+                  {copiedId === rowKey ? 'Copied' : ph.part_no}
+                </button>
+                <span className="text-[13px] text-ink-2">{ph.brand_name}</span>
+              </div>
+              {ph.description && (
+                <p className="text-[14px] text-ink mb-2">{ph.description}</p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-mono">
+                <span className="text-ink-2">
+                  MRP: {formatSingleMoney(ph.mrp, ph.currency)}
+                  {ph.discount_pct !== null ? ` · ${ph.discount_pct}%` : ''}
+                </span>
+                <span className="font-semibold text-ok">
+                  Final: {formatSingleMoney(ph.dealer_price, ph.currency)}
+                </span>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </>
   )
 }
 
