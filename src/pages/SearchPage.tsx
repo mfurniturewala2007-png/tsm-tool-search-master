@@ -65,6 +65,7 @@ interface SearchResponse {
   expanded_terms: string[]
   exact_hits: PartHit[]
   price_hits?: PriceListHit[]
+  price_similar_hits?: PriceListHit[]
   similar_hits: PartHit[]
   results: NameHit[]
   has_more: boolean
@@ -628,6 +629,35 @@ export function SearchPage() {
                     </p>
                   )}
 
+                  {(data.price_similar_hits?.length ?? 0) > 0 && (
+                    <div className="mb-6">
+                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
+                        Matching part numbers in price lists
+                      </h2>
+                      <div className="bg-surface border border-line rounded-[4px] overflow-hidden">
+                        {data.price_similar_hits!.map((ph, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 border-b border-line last:border-b-0 flex flex-wrap items-baseline justify-between gap-2"
+                          >
+                            <div>
+                              <span className="part-no font-semibold text-ink mr-3">
+                                {ph.part_no}
+                              </span>
+                              <span className="text-[13px] text-ink-2">
+                                {ph.brand_name}
+                                {ph.description ? ` · ${ph.description}` : ''}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[14px] font-semibold text-ok">
+                              {formatPriceLabel(ph)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {data.similar_hits.length > 0 && (
                     <div>
                       <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
@@ -672,7 +702,7 @@ export function SearchPage() {
                 </div>
               )}
 
-              {groupedResults.length === 0 ? (
+              {groupedResults.length === 0 && (data.price_hits?.length ?? 0) === 0 ? (
                 <p className="text-[15px] text-ink my-4">
                   No match for &ldquo;{submittedQuery}&rdquo;. Try a shorter name, a part number, or
                   add a synonym in{' '}
@@ -690,11 +720,43 @@ export function SearchPage() {
                 </p>
               ) : (
                 <div>
-                  <p className="text-[13px] text-ink-2 mb-2">
-                    {groupedResults.length} {groupedResults.length === 1 ? 'result' : 'results'} in{' '}
-                    {distinctCatalogsInResults}{' '}
-                    {distinctCatalogsInResults === 1 ? 'catalog' : 'catalogs'}
-                  </p>
+                  {(data.price_hits?.length ?? 0) > 0 && (
+                    <div className="mb-6">
+                      <h2 className="text-[13px] font-semibold text-ink-2 mb-2">
+                        Price list matches ({data.price_hits!.length})
+                      </h2>
+                      <div className="bg-surface border border-line rounded-[4px] overflow-hidden">
+                        {data.price_hits!.map((ph, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 border-b border-line last:border-b-0 flex flex-wrap items-baseline justify-between gap-2"
+                          >
+                            <div>
+                              <span className="part-no font-semibold text-ink mr-3">
+                                {ph.part_no}
+                              </span>
+                              <span className="text-[13px] text-ink-2">
+                                {ph.brand_name}
+                                {ph.description ? ` · ${ph.description}` : ''}
+                                {ph.source_file ? ` · ${ph.source_file}` : ''}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[14px] font-semibold text-ok">
+                              {formatPriceLabel(ph)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {groupedResults.length > 0 && (
+                    <p className="text-[13px] text-ink-2 mb-2">
+                      {groupedResults.length} {groupedResults.length === 1 ? 'result' : 'results'} in{' '}
+                      {distinctCatalogsInResults}{' '}
+                      {distinctCatalogsInResults === 1 ? 'catalog' : 'catalogs'}
+                    </p>
+                  )}
 
                   <div className="space-y-4">
                     {groupedResults.map((group) => {

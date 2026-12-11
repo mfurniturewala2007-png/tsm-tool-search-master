@@ -230,6 +230,36 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
       })
 
+      let priceSimilarHits: Array<Record<string, unknown>> = []
+      if (priceHits.length === 0 && partNorm.length >= 2) {
+        let prefixQuery = supabase
+          .from('prices')
+          .select('part_no, part_no_norm, brand_id, mrp, discount_pct, dealer_price, currency, description, source_file, brands(name)')
+          .ilike('part_no_norm', `${partNorm}%`)
+          .order('part_no_norm', { ascending: true })
+          .limit(20)
+        if (scopeBrandId) {
+          prefixQuery = prefixQuery.eq('brand_id', scopeBrandId)
+        }
+        const { data: prefixRows } = await prefixQuery
+        priceSimilarHits = (prefixRows ?? []).map((pr) => {
+          const bRel = pr.brands as unknown as { name: string } | Array<{ name: string }> | null
+          const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
+          return {
+            part_no: pr.part_no,
+            part_no_norm: pr.part_no_norm,
+            brand_id: pr.brand_id,
+            brand_name: brandName ?? 'Unknown',
+            description: pr.description,
+            mrp: pr.mrp,
+            discount_pct: pr.discount_pct,
+            dealer_price: pr.dealer_price,
+            currency: pr.currency,
+            source_file: pr.source_file,
+          }
+        })
+      }
+
       let similarHits: Array<Record<string, unknown>> = []
       if (exactHits.length === 0) {
         const { data: simRows, error: simErr } = await supabase.rpc('search_parts_similar', {
@@ -254,6 +284,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         part_norm: partNorm,
         exact_hits: exactHits,
         price_hits: priceHits,
+        price_similar_hits: priceSimilarHits,
         similar_hits: similarHits,
         results: [],
         expanded_terms: [],
@@ -383,11 +414,50 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return bHasPart - aHasPart
     })
 
+    // Also search uploaded price lists by part_no_norm prefix or description
+    let namePriceHits: Array<Record<string, unknown>> = []
+    if (offset === 0 && !scopeCatalogId) {
+      const cleanTerm = queryForSearch.trim()
+      const partPrefix = normalizePartNo(rawQuery)
+      let pQuery = supabase
+        .from('prices')
+        .select('part_no, part_no_norm, brand_id, mrp, discount_pct, dealer_price, currency, description, source_file, brands(name)')
+        .limit(20)
+      if (activeBrandId) {
+        pQuery = pQuery.eq('brand_id', activeBrandId)
+      }
+      if (partPrefix.length >= 2 && cleanTerm.length >= 2) {
+        pQuery = pQuery.or(`part_no_norm.ilike.${partPrefix}%,description.ilike.%${cleanTerm}%`)
+      } else if (partPrefix.length >= 2) {
+        pQuery = pQuery.ilike('part_no_norm', `${partPrefix}%`)
+      } else if (cleanTerm.length >= 2) {
+        pQuery = pQuery.ilike('description', `%${cleanTerm}%`)
+      }
+      const { data: npRows } = await pQuery
+      namePriceHits = (npRows ?? []).map((pr) => {
+        const bRel = pr.brands as unknown as { name: string } | Array<{ name: string }> | null
+        const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
+        return {
+          part_no: pr.part_no,
+          part_no_norm: pr.part_no_norm,
+          brand_id: pr.brand_id,
+          brand_name: brandName ?? 'Unknown',
+          description: pr.description,
+          mrp: pr.mrp,
+          discount_pct: pr.discount_pct,
+          dealer_price: pr.dealer_price,
+          currency: pr.currency,
+          source_file: pr.source_file,
+        }
+      })
+    }
+
     res.status(200).json({
       mode_ran: 'name',
       detected_brand: detectedBrandName,
       expanded_terms: expanded.expandedTerms,
       exact_hits: [],
+      price_hits: namePriceHits,
       similar_hits: [],
       results,
       has_more: hasMore,
