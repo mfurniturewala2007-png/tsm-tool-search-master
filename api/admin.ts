@@ -178,6 +178,101 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return
       }
 
+      case 'create_price_list': {
+        const brandId = String(body.brand_id ?? '')
+        const name = String(body.name ?? '').trim()
+        const fileType = String(body.file_type ?? 'excel')
+        const rowCount = Number(body.row_count ?? 0)
+        if (!brandId || !name) {
+          throw new Error('Brand and price list name are required.')
+        }
+        const { data: listRow, error: listErr } = await supabase
+          .from('price_lists')
+          .insert({
+            brand_id: brandId,
+            name,
+            file_type: fileType,
+            row_count: rowCount,
+          })
+          .select('id')
+          .single()
+        if (listErr || !listRow) {
+          throw new Error(listErr?.message ?? 'Failed to create price list record')
+        }
+        res.status(200).json({ price_list_id: listRow.id })
+        return
+      }
+
+      case 'import_price_batch': {
+        const priceListId = String(body.price_list_id ?? '')
+        const brandId = String(body.brand_id ?? '')
+        const name = String(body.name ?? '').trim()
+        const currency = String(body.currency ?? 'INR')
+        const rawRows = Array.isArray(body.rows)
+          ? (body.rows as Array<{
+              part_no: string
+              description?: string | null
+              mrp?: number | null
+              discount_pct?: number | null
+              dealer_price?: number | null
+            }>)
+          : []
+
+        if (!priceListId || !brandId || !name) {
+          throw new Error('price_list_id, brand_id, and name are required.')
+        }
+
+        const deduped = new Map<
+          string,
+          {
+            brand_id: string
+            part_no: string
+            part_no_norm: string
+            description: string | null
+            mrp: number | null
+            discount_pct: number | null
+            dealer_price: number | null
+            currency: string
+            source_file: string
+            price_list_id: string
+            updated_at: string
+          }
+        >()
+        const nowIso = new Date().toISOString()
+
+        for (const r of rawRows) {
+          const partNo = String(r.part_no ?? '').trim()
+          const norm = partNo.toUpperCase().replace(/[\s\-._]+/g, '')
+          if (!partNo || norm.length < 2) continue
+          deduped.set(norm, {
+            brand_id: brandId,
+            part_no: partNo,
+            part_no_norm: norm,
+            description: r.description ? String(r.description).trim() : null,
+            mrp: typeof r.mrp === 'number' ? r.mrp : null,
+            discount_pct: typeof r.discount_pct === 'number' ? r.discount_pct : null,
+            dealer_price: typeof r.dealer_price === 'number' ? r.dealer_price : null,
+            currency,
+            source_file: name,
+            price_list_id: priceListId,
+            updated_at: nowIso,
+          })
+        }
+
+        const batchRows = Array.from(deduped.values())
+        const chunkSize = 500
+        for (let i = 0; i < batchRows.length; i += chunkSize) {
+          const slice = batchRows.slice(i, i + chunkSize)
+          const { error: upsertErr } = await supabase
+            .from('prices')
+            .upsert(slice, { onConflict: 'brand_id,part_no_norm' })
+          if (upsertErr) throw new Error(upsertErr.message)
+        }
+
+        res.status(200).json({ ok: true, imported: batchRows.length })
+        return
+      }
+
       case 'import_price_list': {
         const brandId = String(body.brand_id ?? '')
         const name = String(body.name ?? '').trim()

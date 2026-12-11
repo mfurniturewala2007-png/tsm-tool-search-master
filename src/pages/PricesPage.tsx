@@ -60,6 +60,7 @@ export function PricesPage() {
   })
   const [parsing, setParsing] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [importProgress, setImportProgress] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const loadData = useCallback(async () => {
@@ -180,18 +181,37 @@ export function PricesPage() {
     setError(null)
     setNotice(null)
     setImporting(true)
+    setImportProgress('Preparing import...')
 
     try {
       const label =
         sheets.length > 1 && activeSheet ? `${fileName} (${activeSheet.name})` : fileName
-      const res = await adminFetch<{ imported: number }>('import_price_list', {
+
+      const { price_list_id } = await adminFetch<{ price_list_id: string }>('create_price_list', {
         brand_id: brandId,
         name: label,
         file_type: fileType,
-        currency,
-        rows: extractedRows,
+        row_count: extractedRows.length,
       })
-      setNotice(`Imported ${res.imported} prices from ${label}.`)
+
+      const batchSize = 2000
+      let totalImported = 0
+      for (let i = 0; i < extractedRows.length; i += batchSize) {
+        const slice = extractedRows.slice(i, i + batchSize)
+        setImportProgress(
+          `Importing ${Math.min(i + slice.length, extractedRows.length).toLocaleString()} / ${extractedRows.length.toLocaleString()}...`,
+        )
+        const res = await adminFetch<{ imported: number }>('import_price_batch', {
+          price_list_id,
+          brand_id: brandId,
+          name: label,
+          currency,
+          rows: slice,
+        })
+        totalImported += res.imported ?? slice.length
+      }
+
+      setNotice(`Imported ${totalImported.toLocaleString()} prices from ${label}.`)
       setSheets([])
       setFileName('')
       await loadData()
@@ -199,6 +219,7 @@ export function PricesPage() {
       setError(err instanceof Error ? err.message : 'Failed to import price list.')
     } finally {
       setImporting(false)
+      setImportProgress(null)
     }
   }
 
@@ -392,7 +413,9 @@ export function PricesPage() {
               disabled={importing || extractedRows.length === 0 || !brandId}
               className="h-10 px-4 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-50"
             >
-              {importing ? 'Importing...' : `Import ${extractedRows.length} prices`}
+              {importing
+                ? importProgress || 'Importing...'
+                : `Import ${extractedRows.length.toLocaleString()} prices`}
             </button>
           </div>
         )}

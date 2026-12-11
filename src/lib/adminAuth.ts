@@ -53,13 +53,20 @@ export async function adminFetch<T = Record<string, unknown>>(
     body: JSON.stringify({ action, ...payload }),
   })
 
-  const json = (await resp.json()) as T & { error?: string }
+  const text = await resp.text()
+  let json: (T & { error?: string }) | null = null
+  try {
+    json = text ? (JSON.parse(text) as T & { error?: string }) : ({} as T & { error?: string })
+  } catch {
+    throw new Error(text.slice(0, 200) || `Request failed (${resp.status})`)
+  }
+
   if (resp.status === 401) {
     clearAdminSession()
-    throw new Error(json.error ?? 'Admin session expired. Sign in again.')
+    throw new Error(json?.error ?? 'Admin session expired. Sign in again.')
   }
   if (!resp.ok) {
-    throw new Error(json.error ?? `Request failed (${resp.status})`)
+    throw new Error(json?.error ?? `Request failed (${resp.status})`)
   }
   return json
 }
