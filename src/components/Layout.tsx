@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { clearAdminSession } from '../lib/adminAuth'
 import { navigate, usePathname } from '../lib/router'
 import { applyTheme, getInitialTheme, type ThemeMode } from '../lib/theme'
+import { WorkshopBackdrop } from './WorkshopBackdrop'
 
 interface LayoutProps {
   children: ReactNode
@@ -25,8 +26,9 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
   }
 
   return (
-    <div className="min-h-screen text-ink">
-      <header className="bg-surface border-b border-line">
+    <div className="min-h-screen text-ink relative">
+      <WorkshopBackdrop />
+      <header className="bg-surface/95 border-b border-line relative z-10">
         <div className="max-w-[960px] mx-auto px-4 flex items-center justify-between h-[60px]">
           <a
             href="/"
