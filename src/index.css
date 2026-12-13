@@ -107,6 +107,12 @@ body {
     color-mix(in srgb, var(--accent) 15%, transparent),
     transparent 68%
   );
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.workshop-backdrop[data-glow="off"] .workshop-cursor-glow {
+  opacity: 0;
 }
 
 :focus-visible {

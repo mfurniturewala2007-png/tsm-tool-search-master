@@ -9,9 +9,29 @@ export function WorkshopBackdrop() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     if (window.matchMedia('(pointer: coarse)').matches) return
 
+    const INTERACTIVE_SELECTOR =
+      'header, nav, form, input, select, textarea, [role="menu"], [role="listbox"], [role="dialog"]'
+    const FIELD_SELECTOR = 'input, select, textarea'
+
+    const isInteractiveTarget = (target: EventTarget | null) =>
+      target instanceof Element && target.closest(INTERACTIVE_SELECTOR) !== null
+
+    const isFieldTarget = (target: EventTarget | null) =>
+      target instanceof Element && target.closest(FIELD_SELECTOR) !== null
+
     let rafId = 0
     let targetX = window.innerWidth * 0.5
     let targetY = 180
+    let isOverInteractive = false
+    let isPointerInWindow = true
+    let suppressedByFocus = false
+    let focusAnchorX = targetX
+    let focusAnchorY = targetY
+
+    const syncGlowVisibility = () => {
+      const visible = isPointerInWindow && !isOverInteractive && !suppressedByFocus
+      el.dataset.glow = visible ? 'on' : 'off'
+    }
 
     const update = () => {
       rafId = 0
@@ -22,14 +42,70 @@ export function WorkshopBackdrop() {
     const onMove = (e: MouseEvent) => {
       targetX = e.clientX
       targetY = e.clientY
+      isPointerInWindow = true
+      isOverInteractive = isInteractiveTarget(e.target)
+
+      if (!isOverInteractive && suppressedByFocus) {
+        const dx = targetX - focusAnchorX
+        const dy = targetY - focusAnchorY
+        if (dx * dx + dy * dy >= 144) {
+          suppressedByFocus = false
+        }
+      }
+
+      syncGlowVisibility()
+
       if (!rafId) {
         rafId = window.requestAnimationFrame(update)
       }
     }
 
+    const onFocusIn = (e: FocusEvent) => {
+      if (isFieldTarget(e.target) || isInteractiveTarget(e.target)) {
+        suppressedByFocus = true
+        focusAnchorX = targetX
+        focusAnchorY = targetY
+        syncGlowVisibility()
+      }
+    }
+
+    const onFocusOut = () => {
+      window.requestAnimationFrame(() => {
+        if (!isFieldTarget(document.activeElement)) {
+          suppressedByFocus = false
+          syncGlowVisibility()
+        }
+      })
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isFieldTarget(e.target)) {
+        suppressedByFocus = true
+        focusAnchorX = targetX
+        focusAnchorY = targetY
+        syncGlowVisibility()
+      }
+    }
+
+    const onMouseLeave = () => {
+      isPointerInWindow = false
+      syncGlowVisibility()
+    }
+
+    syncGlowVisibility()
+
     window.addEventListener('mousemove', onMove, { passive: true })
+    window.addEventListener('focusin', onFocusIn)
+    window.addEventListener('focusout', onFocusOut)
+    window.addEventListener('keydown', onKeyDown)
+    document.documentElement.addEventListener('mouseleave', onMouseLeave)
+
     return () => {
       window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('focusin', onFocusIn)
+      window.removeEventListener('focusout', onFocusOut)
+      window.removeEventListener('keydown', onKeyDown)
+      document.documentElement.removeEventListener('mouseleave', onMouseLeave)
       if (rafId) window.cancelAnimationFrame(rafId)
     }
   }, [])
