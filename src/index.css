@@ -1,39 +1,60 @@
 @import "tailwindcss";
 
-:root {
-  --bg: #F7F6F3;
+:root,
+html[data-theme="light"] {
+  --bg: #F4F2EC;
   --surface: #FFFFFF;
-  --ink: #1A1A18;
-  --ink-2: #55534E;
-  --line: #DEDBD4;
-  --accent: #C2410C;
+  --surface-2: #ECE9E1;
+  --ink: #181816;
+  --ink-2: #57544E;
+  --line: #D8D4CA;
+  --accent: #C8430A;
   --accent-text: #FFFFFF;
-  --accent-soft: #FBEDE4;
-  --ok: #2F6B3A;
+  --accent-soft: #FCEBE2;
+  --ok: #236B36;
   --warn: #8A5A00;
   --bad: #B3261E;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #151513;
-    --surface: #1D1D1A;
-    --ink: #ECEAE4;
-    --ink-2: #A8A59C;
-    --line: #33322E;
-    --accent: #F28B54;
-    --accent-text: #151513;
-    --accent-soft: #3A2417;
-    --ok: #7BC48A;
+  :root:not([data-theme="light"]) {
+    --bg: #141412;
+    --surface: #1C1C19;
+    --surface-2: #23231F;
+    --ink: #F0EEE8;
+    --ink-2: #9E9B92;
+    --line: #32312C;
+    --accent: #F27D42;
+    --accent-text: #141412;
+    --accent-soft: #352216;
+    --ok: #6EC882;
     --warn: #E0B15A;
     --bad: #F2877F;
+    color-scheme: dark;
   }
+}
+
+html[data-theme="dark"] {
+  --bg: #141412;
+  --surface: #1C1C19;
+  --surface-2: #23231F;
+  --ink: #F0EEE8;
+  --ink-2: #9E9B92;
+  --line: #32312C;
+  --accent: #F27D42;
+  --accent-text: #141412;
+  --accent-soft: #352216;
+  --ok: #6EC882;
+  --warn: #E0B15A;
+  --bad: #F2877F;
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-line: var(--line);
@@ -44,6 +65,7 @@
   --color-warn: var(--warn);
   --color-bad: var(--bad);
 
+  --font-display: "Space Grotesk", system-ui, sans-serif;
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
@@ -52,8 +74,6 @@
 *::before,
 *::after {
   box-sizing: border-box;
-  transition: none !important;
-  animation: none !important;
 }
 
 html,
@@ -62,9 +82,9 @@ body {
   padding: 0;
   background-color: var(--bg);
   background-image:
-    radial-gradient(color-mix(in srgb, var(--ink-2) 22%, transparent) 1px, transparent 1px),
-    linear-gradient(to right, color-mix(in srgb, var(--line) 45%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--line) 45%, transparent) 1px, transparent 1px);
+    radial-gradient(color-mix(in srgb, var(--ink-2) 24%, transparent) 1px, transparent 1px),
+    linear-gradient(to right, color-mix(in srgb, var(--line) 42%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--line) 42%, transparent) 1px, transparent 1px);
   background-size: 28px 28px;
   color: var(--ink);
   font-family: var(--font-sans);
@@ -72,6 +92,7 @@ body {
   line-height: 1.5;
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 :focus-visible {
@@ -83,4 +104,37 @@ body {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.btn-tactile {
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease, transform 90ms ease;
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+@keyframes rowEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-row-enter {
+  animation: rowEnter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -14,18 +14,20 @@ export default async function handler(req: IncomingMessage, res: ApiResponse) {
 
   try {
     const supabase = getSupabaseAdmin()
-    const { data, error } = await supabase
-      .from('catalogs')
-      .select('id, name, year, brand_id, brands(name)')
-      .eq('is_active', true)
-      .eq('status', 'ready')
-      .order('name', { ascending: true })
+    const [catRes, brandRes] = await Promise.all([
+      supabase
+        .from('catalogs')
+        .select('id, name, year, brand_id, brands(name)')
+        .eq('is_active', true)
+        .eq('status', 'ready')
+        .order('name', { ascending: true }),
+      supabase.from('brands').select('id, name').order('name', { ascending: true }),
+    ])
 
-    if (error) {
-      throw new Error(error.message)
-    }
+    if (catRes.error) throw new Error(catRes.error.message)
+    if (brandRes.error) throw new Error(brandRes.error.message)
 
-    const scopes = (data ?? []).map((row) => {
+    const scopes = (catRes.data ?? []).map((row) => {
       const bRel = row.brands as unknown as { name: string } | Array<{ name: string }> | null
       const brandName = Array.isArray(bRel) ? bRel[0]?.name : bRel?.name
       return {
@@ -37,7 +39,7 @@ export default async function handler(req: IncomingMessage, res: ApiResponse) {
       }
     })
 
-    res.status(200).json({ scopes })
+    res.status(200).json({ scopes, brands: brandRes.data ?? [] })
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to load catalog scopes',

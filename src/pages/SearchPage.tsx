@@ -96,6 +96,40 @@ interface GroupedResult {
 
 const STORAGE_SCOPE_KEY = 'tf_last_scope'
 const STORAGE_MODE_KEY = 'tf_last_mode'
+const STORAGE_RECENT_KEY = 'tf_recent_searches'
+
+interface BrandOption {
+  id: string
+  name: string
+}
+
+function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_RECENT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string').slice(0, 5)
+      : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecentSearch(q: string): string[] {
+  const trimmed = q.trim()
+  if (!trimmed) return loadRecentSearches()
+  const existing = loadRecentSearches().filter(
+    (item) => item.toLowerCase() !== trimmed.toLowerCase(),
+  )
+  const next = [trimmed, ...existing].slice(0, 5)
+  try {
+    localStorage.setItem(STORAGE_RECENT_KEY, JSON.stringify(next))
+  } catch {
+    // ignore storage errors
+  }
+  return next
+}
 
 function renderHighlightedSnippet(snippet: string) {
   const parts = snippet.split(/(<mark>.*?<\/mark>)/gi)
@@ -210,6 +244,8 @@ export function SearchPage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const [scopeOptions, setScopeOptions] = useState<ScopeOption[]>([])
+  const [brands, setBrands] = useState<BrandOption[]>([])
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches())
   const [query, setQuery] = useState(() => {
     const params = new URLSearchParams(window.location.search)
     return params.get('q') ?? ''
@@ -242,8 +278,12 @@ export function SearchPage() {
       try {
         const resp = await fetch('/api/scopes')
         if (!resp.ok) return
-        const json = (await resp.json()) as { scopes?: ScopeOption[] }
+        const json = (await resp.json()) as {
+          scopes?: ScopeOption[]
+          brands?: BrandOption[]
+        }
         setScopeOptions(json.scopes ?? [])
+        setBrands(json.brands ?? [])
       } catch {
         // Ignore if backend env is not configured yet
       }
@@ -320,6 +360,9 @@ export function SearchPage() {
         }
 
         setSubmittedQuery(trimmed)
+        if (!opts.append) {
+          setRecentSearches(saveRecentSearch(trimmed))
+        }
         if (opts.append && data) {
           setData({
             ...json,
@@ -444,10 +487,27 @@ export function SearchPage() {
     : 0
 
   return (
-    <section className={hasSearched ? 'max-w-[820px]' : 'max-w-[760px] pt-[14vh] sm:pt-[18vh]'}>
+    <section
+      className={
+        hasSearched
+          ? 'max-w-[960px]'
+          : 'max-w-[760px] mx-auto pt-[10vh] sm:pt-[14vh]'
+      }
+    >
+      {!hasSearched && (
+        <div className="mb-5">
+          <h1 className="font-display font-bold text-[26px] sm:text-[30px] tracking-tight text-ink leading-tight mb-1">
+            Look up any tool or part number
+          </h1>
+          <p className="text-[14px] text-ink-2">
+            Search across your uploaded price lists and brand catalogs in one place.
+          </p>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
-        className={`bg-surface border border-line border-t-2 border-t-accent rounded-[4px] p-4 sm:p-5 mb-6 ${
+        className={`bg-surface border border-line border-t-2 border-t-accent rounded-[4px] p-4 sm:p-5 mb-5 ${
           hasSearched ? 'sticky top-2 z-10 sm:static' : ''
         }`}
       >
@@ -455,7 +515,7 @@ export function SearchPage() {
           Tool name or part number
         </label>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div className="relative flex-1">
             <input
               ref={searchInputRef}
@@ -466,7 +526,7 @@ export function SearchPage() {
               onFocus={() => setInputFocused(true)}
               onBlur={() => setInputFocused(false)}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full h-12 pl-3.5 pr-10 bg-surface text-ink border border-line rounded-[4px] text-[15px]"
+              className="w-full h-12 pl-3.5 pr-10 bg-bg text-ink border border-line rounded-[4px] text-[15px] font-mono placeholder:font-sans transition-colors duration-150"
             />
 
             {query ? (
@@ -477,7 +537,7 @@ export function SearchPage() {
                   setQuery('')
                   searchInputRef.current?.focus()
                 }}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] bg-transparent border-0 text-ink-2 hover:text-ink cursor-pointer text-[15px]"
+                className="btn-tactile absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] bg-transparent border-0 text-ink-2 hover:text-ink cursor-pointer text-[15px]"
               >
                 x
               </button>
@@ -485,7 +545,7 @@ export function SearchPage() {
               !inputFocused && (
                 <kbd
                   aria-hidden="true"
-                  className="hidden sm:inline-flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-ink-2 border border-line bg-bg px-1.5 py-0.5 rounded-[4px]"
+                  className="hidden sm:inline-flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-ink-2 border border-line bg-surface-2 px-1.5 py-0.5 rounded-[4px]"
                 >
                   /
                 </kbd>
@@ -496,51 +556,117 @@ export function SearchPage() {
           <button
             type="submit"
             disabled={searching}
-            className="h-12 px-5 bg-accent text-accent-text font-semibold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60 shrink-0"
+            className="btn-tactile h-12 px-5 sm:px-6 bg-accent text-accent-text font-display font-bold text-[15px] rounded-[4px] border-0 cursor-pointer disabled:opacity-60 shrink-0"
           >
             Search
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2 text-[13px] text-ink-2">
-          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
-            <span>In:</span>
-            <select
-              aria-label="Search in"
-              value={scope}
-              onChange={(e) => handleScopeChange(e.target.value)}
-              className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
-            >
-              <option value="all">All catalogs</option>
-              {Array.from(brandGroups.entries()).map(([brandId, group]) => (
-                <optgroup key={brandId} label={group.brandName}>
-                  <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
-                  {group.items.map((item) => (
-                    <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
-                      {group.brandName} &gt; {item.catalogName}
-                      {item.year ? ` ${item.year}` : ''}
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-3 border-t border-line text-[13px] text-ink-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
+              <span>In:</span>
+              <select
+                aria-label="Search in"
+                value={scope}
+                onChange={(e) => handleScopeChange(e.target.value)}
+                className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
+              >
+                <option value="all">All catalogs</option>
+                {Array.from(brandGroups.entries()).map(([brandId, group]) => (
+                  <optgroup key={brandId} label={group.brandName}>
+                    <option value={`brand:${brandId}`}>{group.brandName} (All)</option>
+                    {group.items.map((item) => (
+                      <option key={item.catalogId} value={`catalog:${item.catalogId}`}>
+                        {group.brandName} &gt; {item.catalogName}
+                        {item.year ? ` ${item.year}` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                {brands
+                  .filter((b) => !brandGroups.has(b.id))
+                  .map((b) => (
+                    <option key={b.id} value={`brand:${b.id}`}>
+                      {b.name} (Price list)
                     </option>
                   ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+              </select>
+            </label>
 
-          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
-            <span>Mode:</span>
-            <select
-              aria-label="Search mode"
-              value={mode}
-              onChange={(e) => handleModeChange(e.target.value as SearchMode)}
-              className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
-            >
-              <option value="auto">Auto</option>
-              <option value="part">Part number only</option>
-              <option value="name">Name only</option>
-            </select>
-          </label>
+            <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0">
+              <span>Mode:</span>
+              <select
+                aria-label="Search mode"
+                value={mode}
+                onChange={(e) => handleModeChange(e.target.value as SearchMode)}
+                className="bg-transparent text-ink border border-transparent hover:border-line focus:border-line rounded-[4px] py-1 px-1.5 text-[13px] cursor-pointer"
+              >
+                <option value="auto">Auto</option>
+                <option value="part">Part number only</option>
+                <option value="name">Name only</option>
+              </select>
+            </label>
+          </div>
+
+          {brands.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleScopeChange('all')}
+                className={`btn-tactile px-2.5 py-1 rounded-[4px] border font-mono text-[12px] cursor-pointer min-h-[36px] sm:min-h-0 ${
+                  scope === 'all'
+                    ? 'bg-surface-2 border-ink-2 text-ink font-semibold'
+                    : 'bg-bg border-line text-ink-2 hover:text-ink'
+                }`}
+              >
+                All
+              </button>
+              {brands.map((b) => {
+                const isSelected = scope === `brand:${b.id}`
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => handleScopeChange(isSelected ? 'all' : `brand:${b.id}`)}
+                    className={`btn-tactile px-2.5 py-1 rounded-[4px] border font-mono text-[12px] cursor-pointer min-h-[36px] sm:min-h-0 ${
+                      isSelected
+                        ? 'bg-accent-soft border-accent text-ink font-semibold'
+                        : 'bg-bg border-line text-ink-2 hover:text-ink'
+                    }`}
+                  >
+                    {b.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       </form>
+
+      {!hasSearched && recentSearches.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12px] font-mono text-ink-2">
+          <span>Recent:</span>
+          {recentSearches.map((term) => (
+            <button
+              key={term}
+              type="button"
+              onClick={() => {
+                setQuery(term)
+                void runSearch({
+                  q: term,
+                  nextScope: scope,
+                  nextMode: mode,
+                  nextExcluded: [],
+                })
+              }}
+              className="btn-tactile px-2.5 py-1 bg-surface border border-line rounded-[4px] text-ink hover:border-ink-2 cursor-pointer min-h-[36px] sm:min-h-0"
+            >
+              {term}
+            </button>
+          ))}
+        </div>
+      )}
 
       {searching && <p className="text-[15px] text-ink-2 my-4">Searching...</p>}
 
@@ -910,32 +1036,38 @@ function PriceListTable({
       <div className="hidden sm:block bg-surface border border-line rounded-[4px] overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="bg-bg border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
-              <th className="py-2 px-3 font-semibold">Part No.</th>
-              <th className="py-2 px-3 font-semibold">Brand</th>
-              <th className="py-2 px-3 font-semibold">Description</th>
-              <th className="py-2 px-3 font-semibold text-right">MRP</th>
-              <th className="py-2 px-3 font-semibold text-right">Disc %</th>
-              <th className="py-2 px-3 font-semibold text-right">Final Price</th>
-              <th className="py-2 px-3 font-semibold">Price List</th>
+            <tr className="bg-surface-2 border-b border-line text-[11px] font-mono uppercase tracking-wider text-ink-2">
+              <th className="py-2.5 px-3 font-semibold">Part No.</th>
+              <th className="py-2.5 px-3 font-semibold">Brand</th>
+              <th className="py-2.5 px-3 font-semibold">Description</th>
+              <th className="py-2.5 px-3 font-semibold text-right">MRP</th>
+              <th className="py-2.5 px-3 font-semibold text-right">Disc %</th>
+              <th className="py-2.5 px-3 font-semibold text-right">Final Price</th>
+              <th className="py-2.5 px-3 font-semibold">Price List</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((ph, idx) => {
               const rowKey = `pl-${ph.brand_id}-${ph.part_no_norm}-${idx}`
+              const priceKey = `plp-${ph.brand_id}-${ph.part_no_norm}-${idx}`
+              const finalFormatted = formatSingleMoney(ph.dealer_price, ph.currency)
               return (
-                <tr key={rowKey} className="border-b border-line last:border-b-0 min-h-[44px]">
+                <tr
+                  key={rowKey}
+                  style={{ animationDelay: `${Math.min(idx, 10) * 18}ms` }}
+                  className="animate-row-enter border-b border-line last:border-b-0 min-h-[44px] hover:bg-surface-2/50 transition-colors duration-100"
+                >
                   <td className="py-2.5 px-3 align-top">
                     <button
                       type="button"
                       onClick={() => onCopy(rowKey, ph.part_no)}
                       title="Click to copy part number"
-                      className="part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px]"
+                      className="btn-tactile part-no bg-transparent border-0 p-0 text-ink font-semibold cursor-pointer text-[13px] hover:underline"
                     >
                       {copiedId === rowKey ? 'Copied' : ph.part_no}
                     </button>
                   </td>
-                  <td className="py-2.5 px-3 align-top text-[13px] whitespace-nowrap">
+                  <td className="py-2.5 px-3 align-top font-mono text-[12px] text-ink-2 whitespace-nowrap">
                     {ph.brand_name}
                   </td>
                   <td className="py-2.5 px-3 align-top text-[14px] text-ink">
@@ -947,8 +1079,19 @@ function PriceListTable({
                   <td className="py-2.5 px-3 align-top text-right font-mono text-[13px] text-ink-2 whitespace-nowrap">
                     {ph.discount_pct !== null ? `${ph.discount_pct}%` : '—'}
                   </td>
-                  <td className="py-2.5 px-3 align-top text-right font-mono text-[13px] font-semibold text-ok whitespace-nowrap">
-                    {formatSingleMoney(ph.dealer_price, ph.currency)}
+                  <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                    {ph.dealer_price !== null ? (
+                      <button
+                        type="button"
+                        onClick={() => onCopy(priceKey, finalFormatted)}
+                        title="Click to copy final price"
+                        className="btn-tactile font-mono text-[13px] font-semibold text-ok bg-transparent border-0 p-0 cursor-pointer hover:underline"
+                      >
+                        {copiedId === priceKey ? 'Copied' : finalFormatted}
+                      </button>
+                    ) : (
+                      <span className="font-mono text-[13px] text-ink-2">—</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-3 align-top text-[12px] text-ink-2 max-w-[180px] truncate">
                     {ph.source_file || '—'}
