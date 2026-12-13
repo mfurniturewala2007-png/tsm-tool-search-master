@@ -38,7 +38,7 @@ export function WorkshopBackdrop() {
     <div
       ref={glowRef}
       aria-hidden="true"
-      className="workshop-backdrop fixed inset-0 -z-10 pointer-events-none overflow-hidden"
+      className="workshop-backdrop fixed inset-0 z-0 pointer-events-none overflow-hidden"
     >
       {/* Dual-scale CAD grid + intersection crosshairs */}
       <svg className="absolute inset-0 w-full h-full" xmlns="http://www.w3.org/2000/svg">
@@ -49,7 +49,7 @@ export function WorkshopBackdrop() {
               fill="none"
               stroke="var(--line)"
               strokeWidth="0.75"
-              strokeOpacity="0.34"
+              strokeOpacity="0.55"
             />
           </pattern>
           <pattern id="cad-major" width="120" height="120" patternUnits="userSpaceOnUse">
@@ -59,14 +59,14 @@ export function WorkshopBackdrop() {
               fill="none"
               stroke="var(--line)"
               strokeWidth="1"
-              strokeOpacity="0.65"
+              strokeOpacity="0.95"
             />
             {/* Registration crosshair at each 120px intersection */}
             <path
-              d="M -4 0 H 4 M 0 -4 V 4 M 116 0 H 124 M 120 -4 V 4 M -4 120 H 4 M 0 116 V 124"
+              d="M -5 0 H 5 M 0 -5 V 5 M 115 0 H 125 M 120 -5 V 5 M -5 120 H 5 M 0 115 V 125"
               stroke="var(--ink-2)"
-              strokeWidth="1"
-              strokeOpacity="0.28"
+              strokeWidth="1.2"
+              strokeOpacity="0.45"
             />
           </pattern>
         </defs>
@@ -81,23 +81,23 @@ export function WorkshopBackdrop() {
 
       {/* Technical CAD wrench + caliper blueprint linework in corners */}
       <svg
-        width="360"
-        height="360"
+        width="380"
+        height="380"
         viewBox="0 0 360 360"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="absolute -right-12 -bottom-12 text-ink-2 opacity-[0.09] hidden sm:block"
+        className="absolute -right-10 -bottom-10 text-ink-2 opacity-[0.18] hidden sm:block"
       >
-        <circle cx="180" cy="180" r="142" stroke="currentColor" strokeWidth="1" strokeDasharray="6 6" />
-        <circle cx="180" cy="180" r="98" stroke="currentColor" strokeWidth="1" />
+        <circle cx="180" cy="180" r="142" stroke="currentColor" strokeWidth="1.2" strokeDasharray="6 6" />
+        <circle cx="180" cy="180" r="98" stroke="currentColor" strokeWidth="1.2" />
         <polygon
           points="180,104 246,142 246,218 180,256 114,218 114,142"
           stroke="currentColor"
-          strokeWidth="1.5"
+          strokeWidth="1.75"
         />
-        <circle cx="180" cy="180" r="36" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M180 20V340M20 180H340" stroke="currentColor" strokeWidth="0.75" strokeDasharray="4 8" />
-        <path d="M52 52L96 96M264 264L308 308M308 52L264 96M96 264L52 308" stroke="currentColor" strokeWidth="0.75" />
+        <circle cx="180" cy="180" r="36" stroke="currentColor" strokeWidth="1.75" />
+        <path d="M180 20V340M20 180H340" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 8" />
+        <path d="M52 52L96 96M264 264L308 308M308 52L264 96M96 264L52 308" stroke="currentColor" strokeWidth="0.9" />
       </svg>
 
       {/* Subtle left-edge vernier ruler scale */}
@@ -107,7 +107,7 @@ export function WorkshopBackdrop() {
         viewBox="0 0 28 480"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="absolute left-2 top-24 text-ink-2 opacity-[0.18] hidden lg:block"
+        className="absolute left-2 top-24 text-ink-2 opacity-[0.32] hidden lg:block"
       >
         {Array.from({ length: 49 }, (_, i) => {
           const y = i * 10

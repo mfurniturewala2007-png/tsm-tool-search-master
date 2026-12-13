@@ -97,15 +97,15 @@ body {
 
 .workshop-overhead-glow {
   background:
-    radial-gradient(ellipse 70% 42% at 50% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 72%),
-    radial-gradient(ellipse 55% 45% at 100% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%);
+    radial-gradient(ellipse 75% 45% at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%),
+    radial-gradient(ellipse 55% 45% at 100% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
 }
 
 .workshop-cursor-glow {
   background: radial-gradient(
-    340px circle at var(--mx) var(--my),
-    color-mix(in srgb, var(--accent) 9%, transparent),
-    transparent 70%
+    360px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--accent) 15%, transparent),
+    transparent 68%
   );
 }
 

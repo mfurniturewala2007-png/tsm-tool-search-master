@@ -129,7 +129,7 @@ export function Layout({ children, isAuthenticated }: LayoutProps) {
         </div>
       </header>
 
-      <div className="max-w-[960px] mx-auto px-4 py-5 sm:py-7">
+      <div className="relative z-10 max-w-[960px] mx-auto px-4 py-5 sm:py-7">
         {isAdmin && (
           <nav
             aria-label="Admin sections"
